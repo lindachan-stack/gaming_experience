@@ -18,20 +18,22 @@ model: inherit
 ```
 data_loading/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；資料夾不含日期，只補抓缺的日子）
 → build：只建本 run 還沒有或已過期的日子（pipeline/data.py 分桶 → build.py 逐手狀態、Y、決策點、特徵、標籤）
-→ output/{商戶}_{幣別}_{遊戲}/dataset/{日期}.parquet（一天一檔，所有 run 共用；pipeline/store.py 判斷缺／過期）
+→ output/{agent_code}_{currency}_{game_id}/dataset/{日期}.parquet（一天一檔，所有 run 共用；pipeline/store.py 判斷缺／過期）
 → run：modeling/model.py 決策樹（訓練期間長樹、驗證期間預測）→ output/{run}/model/{split}/tag_{tags}/
-→ evaluate：evaluation/（propensity → leaf_eval → merge → five → evaluate 主流程）→ result/{run}/{split}_tag_{tags}.html
-→ 實驗比較（AUC ＋ 信心分數）→ result/{run}/summary.html（run、evaluate 結束自動更新）
+→ evaluate：evaluation/（propensity → leaf_eval → merge → five → evaluate 主流程）→ output/{run}/model/{split}/tag_{tags}/evaluation/
+→ 實驗比較（AUC ＋ 信心分數）→ output/{run}/summary.json（run、evaluate 結束自動更新）
 ```
+
+feel_engine 只寫資料檔；頁面（summary.html、每個實驗一頁）與交付檔由本機的 `report/` 產生（不在 repo，見 `report/README.md`），feel_engine 不得 import report。
 
 | 指令（專案根目錄） | 用途 |
 |---|---|
 | `python -m feel_engine.cli build --provisional-arm` | 建本 run 缺的或過期的日子；`--rebuild` 全部重建 |
-| `python -m feel_engine.cli run` | 跑 `model.yaml` 的 experiments 全部＋更新 summary.html；`--split X --tags Y` 只跑一組 |
-| `python -m feel_engine.cli evaluate` | 第 9 節：每個實驗一頁 HTML（葉子 × 版本留存率、信心、五個體感補位） |
-| `python -m feel_engine.cli compare` | 只重做 summary.html |
-| `bash run_experiments.sh`（`--build` 先 build） | `run --clean` → `evaluate`；`MODEL_CONFIG=… bash run_experiments.sh` 換特徵與實驗設定 |
-| `python -m feel_engine.variants new｜alltags` | 實驗的變體（另一頁，不進 summary.html） |
+| `python -m feel_engine.cli run` | 跑 `model.yaml` 的 experiments 全部＋更新 summary.json；`--split X --tags Y` 只跑一組 |
+| `python -m feel_engine.cli evaluate` | 第 9 節：每個實驗一份評估結果（葉子 × 版本留存率、信心、五個體感補位） |
+| `python -m feel_engine.cli compare` | 只重做 summary.json |
+| `bash run_experiments.sh`（`--build` 先 build） | `run --clean` → `evaluate`（有 report/ 時再產生頁面）；`MODEL_CONFIG=… bash run_experiments.sh` 換特徵與實驗設定 |
+| `python -m feel_engine.variants new｜alltags` | 實驗的變體（另存 `output/{run}/variants/`，不進 summary.json） |
 | `python -m pytest -q feel_engine/tests` | 單元測試 |
 
 - 環境：conda `py311`（polars、scikit-learn、pandas 2.3）可跑全部。`player_label`（使用者開 notebook 用）是 pandas 3.0、沒有 scikit-learn：字串欄是 Arrow 型別，pandas 物件不能直接丟給 `pl.Series()`，要從 polars 端取值。
@@ -70,9 +72,9 @@ data_loading/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；
 
 - `model.yaml`：每項寫成「欄位: 中文名稱」（用在樹圖與葉子規則）。`fast`（每個實驗都放）、`tags`（具名的 TAG_ 組合，不累加）、`experiments`（實驗清單與順序 = 比較表順序；分群用的標籤不放進同一個實驗）、`categories`（文字欄位只對列出的類別做 one-hot）、`missing`（缺值填 −1，目前不加 `_isna`）。
 - `config.yaml`：`tree`（`max_depth` 4、`min_samples_leaf` 1000、`min_impurity_decrease` 5e-5；all 與分群共用）、`splits.min_segment_train_n` 10000（all 與所有分群都適用，不足的群沿用 all 的樹）、`splits.groups.value: [低, 中, 高]`（其他群不建模、不評估）、`regroup`（流失併入回流）。
-- **測試規則**（SPEC 第 2 節）：一律用訓練 09-28～10-11、驗證只用下一週 10-12～10-18（一個訓練期間只驗證一週）；只跑 `model.yaml` 的實驗、不產生變體頁；生命週期流失併入回流；舊結果移到 `result／output/{商戶}_{幣別}_{遊戲}/delete/`。
+- **測試規則**（SPEC 第 2 節）：一律用訓練 09-28～10-11、驗證只用下一週 10-12～10-18（一個訓練期間只驗證一週）；只跑 `model.yaml` 的實驗、不跑變體；生命週期流失併入回流；舊結果移到 `result／output/{agent_code}_{currency}_{game_id}/delete/`。
 - 訓練：`sample_weight` = `w_cap`、不用 `class_weight`；分群時對應的 `TAG_` 欄與群內常數欄自動移除。
-- 輸出：給人看的只有 HTML（`result/{run}/summary.html`、`{split}_tag_{tags}.html`）。程式讀取用的 `tree_rules.json`、`valid_predictions.parquet` 在 `output/{run}/model/{split}/tag_{tags}/`。
+- 輸出：`tree_rules.json`、`valid_predictions.parquet`、`leaf_confidence.json`、`five_feelings*.json`、`evaluation/` 在 `output/{run}/model/{split}/tag_{tags}/`，實驗比較在 `output/{run}/summary.json`；給人看的 HTML 由本機 `report/` 產生。
 - 不同設定檔跑出的結果會覆蓋同一個 split／tag，靠 `tree_rules.json` 的 `model_config_sha` 分辨。
 - evaluate 開始前會比對 `tree_rules.json`：run 之後 dataset 重建過（`dataset_signature` 不同）、`regroup` 改過，或該實驗的 X 欄位／缺值／類別與現在的 `model.yaml` 不同 → 不評估，先重跑 run；驗證期間預測有任何一筆在目前 dataset 找不到也會中止。
 - 名稱別混淆：`dataset/{日期}.json`（逐日統計）與 `dataset/builds/*.json`（每次 build 的讀檔、R1–R7）是 build 的紀錄，跟實驗無關。
@@ -92,12 +94,13 @@ data_loading/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；
 - 改 build 或特徵後：跑 pytest，再 build（改了 `pipeline/data.py`、`build.py`（含註解）或 build 相關設定，日子會被判為過期、自動重建），再執行 `test.ipynb`（含不經過 build.py、從注單快取獨立重算抽樣玩家的逐欄比對），兩個環境都要過。
 - 報告數字前先確認產出時間與設定一致（`tree_rules.json` 的 `run_at`、各日 `{日期}.json` 的 `build_id`）。
 
-## 八、目前狀態與待決事項（2026-11-18，回答前先確認是否已變）
+## 八、目前狀態與待決事項（2026-11-30，回答前先確認是否已變）
 
 | 項目 | 狀態 |
 |---|---|
-| SPEC 第 9–11 節 | 第 9 節（含 9.4 五個體感補位）已實作；第 10–11 節（策略表、離線評估）未實作，需先填 `version_map`。目前不考慮成本，只看留存 |
-| `version_map` | 未填，以 `game_version` 暫代 arm（`--provisional-arm`） |
+| SPEC 第 9–11 節 | 第 9 節（含 9.4 五個體感補位）已實作，交付檔在本機 `report/`；第 10–11 節（策略表、離線評估）未實作，需先填 `version_map`。目前不考慮成本，只看留存 |
+| `version_map` | 未填，以 `game_version` 暫代 arm（`--provisional-arm`）；交付報告的體感名稱用 `report/config.yaml` 的 `deliver.version_names`（推測） |
+| 交付檔 | 由本機 `report/` 產生（`python -m report.cli deliver`），在 `result/{run}/deliver/`；說明見 `report/README.md` |
 | 期間 | `config.yaml` 是訓練 09-28～10-11、驗證 10-12～10-18（測試規則），`result/` 只留這個 run；舊結果（流失併入回流之前的三個 run、X 含兩個旗標的 `…_valid_20261012-20261018_flags`）在 `result／output/TCG_PHP_22071/delete/` |
 | 特徵 | dataset 快層 18 欄 = `model.yaml` `fast` 列出的欄位；X 用其中 16 欄（`GP_flag_dryLong`、`NGP_flag_coldLoss` 註解掉，仍在 dataset） |
 | `bet_points = 0` 的列 | 實際是免費卡 `22071_card_1.0.0_4` 與 `game_mode 1011` 派彩，不是免費局；併入前一手會改變 82% 該手的倍數區間（佔全部付費手 0.05%） |

@@ -14,7 +14,7 @@
 - 逐手狀態與 Y 必須在完整逐手序列上算完，之後才能挑決策點、加權；之後只能篩選列或附加欄位，不得平移或重算（5.0）。
 - 不計算模組賠率表，模組 RTP 只用設計值；不使用現有分派規則。
 - 第 14 節的待確認事項先用預設值實作，並在報告中標示。
-- Python 3.11、polars、scikit-learn、pyyaml、pyarrow；固定隨機種子。給人看的結果是單檔 HTML（不連外部資源）。
+- Python 3.11、polars、scikit-learn、pyyaml、pyarrow；固定隨機種子。`feel_engine` 只寫資料檔（JSON／parquet），不產生頁面；給人看的頁面與交付檔由本機的 `report/` 讀這些資料檔產生（不在 repo）。
 
 ### 0.1 定義
 
@@ -29,11 +29,11 @@
 | 倍數區間（`prize / bet`） | NO_WIN：0；TINY：0–1；SMALL：1–7；MEDIUM：7–30；BIG：≥ 30（左閉右開） |
 | 水池週期 | 日：美東 0 點重置（與遊戲端 gamePotSave 一致） |
 | 決策點 | 每個 session 第 0、20、40… 手；Y 窗口 = 之後 20 手，不重疊 |
-| 商戶／幣別／遊戲 | `config.yaml` 的 `data.merchant`、`currency`、`game`（目前 TCG、PHP、22071），決定快取與輸出的資料夾（`paths.py`）；只讀該幣別的注單 |
+| `agent_code`／`currency`／`game_id` | 商戶／幣別／遊戲代號，名稱同注單與週標籤的欄位；`config.yaml` 的 `data.agent_code`、`currency`、`game_id`（目前 TCG、PHP、22071），決定快取與輸出的資料夾（`paths.py`）；只讀該幣別的注單 |
 | 每份資料只存一份 | 注單與標籤快取的資料夾不含日期，延伸期間只補抓缺的日子；dataset 依 `session_date` 一天一檔，所有 run 共用，build 只建還沒有（或已過期）的日子；分桶是 build 中的暫存，結束即刪 |
 | 訓練期間／驗證期間 | 時間外驗證：session 起點落在 `train_start`～`train_end` 的決策點訓練決策樹，`valid_start`～`valid_end`（須晚於 `train_end`，中間可以空幾天）的決策點評估 AUC 與葉子 × arm。同一玩家可同時出現在訓練與驗證，同一個 session 不會 |
 | 決策點歸屬日 | session 起點的美東日期（`session_date`）。跨午夜的 session 整段歸起點那天，所以訓練與驗證交界的 session 歸訓練。午夜後決策點的日水池特徵仍依遊戲端 0 點重置 |
-| 輸出路徑 `{run}` | `output／result` 底下的 `{商戶}_{幣別}_{遊戲}/train_{起}-{迄}_valid_{起}[-{迄}]/`（驗證只有一天時只寫一個日期），例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/` |
+| 輸出路徑 `{run}` | `output／result` 底下的 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`（驗證只有一天時只寫一個日期），例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/` |
 | dataset 欄位順序 | 索引（`member_account`、`spin_ts`、`session_date`、`session_id`、`session_spin_idx`、`week_index`）→ 遊戲版本（`game_version`、`arm`、`arm_ratio`）→ 快層 `GP_` → 快層 `SY_` → 快層 `NGP_` → 慢層 `TAG_` → 分群 `SEG_` → Y／權重（`churnNext20`、`w_cap`）。`session_id` = `session_date` 的 yyyymmdd × 1000 ＋ 該玩家當天第幾個 session |
 
 ---
@@ -74,7 +74,7 @@
 gaming_experience/
 ├── SPEC.md
 ├── README.md                         # 指令與結果位置速查
-├── run_experiments.sh                # 一次跑完實驗（run --clean → evaluate）
+├── run_experiments.sh                # 一次跑完實驗（run --clean → evaluate；有 report/ 時再產生頁面）
 ├── db_manager.py                     # DB 連線
 ├── data_loading/                     # 抓資料：唯一連 DB 的程式，寫入 data/
 │   ├── bet_records_loader.py
@@ -102,37 +102,38 @@ gaming_experience/
 │   │   ├── leaf_eval.py              # 9.1–9.2：共同範圍、葉子內校準、加權留存率、bootstrap、最高留存 arm
 │   │   ├── merge.py                  # 合併無法比較的葉子、合併相近建議
 │   │   ├── five.py                   # 9.4：五個體感補位
-│   │   └── evaluate.py               # 主流程：每個實驗一頁 HTML
-│   ├── html/
-│   │   ├── pages.py                  # HTML 頁面（決策樹 SVG、留存率熱圖、AUC 圖）
-│   │   └── compare.py                # 8.2：實驗比較 summary.html
+│   │   ├── labels.py                 # 信心與版本的名稱（無法比較、維持現狀、版本簡稱）
+│   │   ├── bundle.py                 # 評估結果（evaluation/）的寫入與讀取
+│   │   ├── compare.py                # 8.2：實驗比較 summary.json
+│   │   └── evaluate.py               # 主流程：每個實驗一份評估結果
 │   └── tests/
-├── output/{商戶}_{幣別}_{遊戲}/      # 中間產物（可重跑產生）
+├── output/{agent_code}_{currency}_{game_id}/      # 中間產物（可重跑產生）
 │   ├── dataset/                      # 逐日 dataset，所有 run 共用
 │   │   ├── {日期}.parquet            # session_date = 該日的決策點
 │   │   ├── {日期}.json               # 指紋、列數、產生它的 build、逐日統計
 │   │   └── builds/{build_id}.json    # 一次 build：讀取範圍、R1–R7、用到的注單日檔與標籤週
 │   ├── _build_tmp/                   # build 中的暫存（結束即刪）
 │   └── train_…_valid_…/              # = output/{run}/
-│       ├── model/{split}/tag_{tags}/ # tree_rules.json、valid_predictions.parquet、leaf_confidence.json、five_feelings*.json
-│       ├── variants/{頁名}/          # 變體的同一組檔案
+│       ├── model/{split}/tag_{tags}/ # tree_rules.json、valid_predictions.parquet、leaf_confidence.json、five_feelings*.json、evaluation/
+│       ├── variants/{名稱}/          # 變體的同一組檔案
+│       ├── summary.json              # 實驗比較：AUC ＋ 信心（8.2）
 │       └── state_debug/              # build 時隨機 5 位玩家的完整逐手狀態
 └── result/{run}/                     # 給人看的成果
-    ├── build/                        # data_quality_report.md、build_report.md
-    ├── summary.html                  # 實驗比較：AUC ＋ 信心（8.2）
-    └── {split}_tag_{tags}.html       # 每個實驗一頁（第 9 節）；變體頁加後綴
+    └── build/                        # data_quality_report.md、build_report.md
 ```
+
+頁面（`result/{run}/summary.html`、每個實驗與變體一頁）與交付檔（`result/{run}/deliver/`）由本機的 `report/` 產生，說明在 `report/README.md`。
 
 ```
 python data_loading/bet_records_loader.py --start 2026-09-26 --end 2026-09-30   # 補抓注單（只抓缺的 UTC 日）
 python data_loading/tag_loader.py --start 2026-05-11 --end 2026-09-30           # 補抓週標籤（只抓缺的注單週）
 python -m feel_engine.cli build                             # 建本 run 還沒有或已過期的日子（--rebuild 全部重建）
-bash run_experiments.sh                                     # run --clean → evaluate（--build 先 build）
+bash run_experiments.sh                                     # run --clean → evaluate（--build 先 build；有 report/ 時再產生頁面）
 python -m feel_engine.cli run                               # 跑 model.yaml 的 experiments 全部
 python -m feel_engine.cli run --split lifecycle --tags value   # 只跑一組（可逗號分隔，跑所有組合）
 python -m feel_engine.cli run --model-config my.yaml        # 換一份特徵與實驗設定檔
-python -m feel_engine.cli evaluate                          # 第 9 節：每個實驗一頁 HTML
-python -m feel_engine.cli compare                           # 只重做 summary.html（run、evaluate 結束時也會做）
+python -m feel_engine.cli evaluate                          # 第 9 節：每個實驗一份評估結果（evaluation/）
+python -m feel_engine.cli compare                           # 只重做 summary.json（run、evaluate 結束時也會做）
 python -m feel_engine.variants new                          # 實驗的變體
 python -m feel_engine.variants alltags --config my.yaml     # 變體也可以換 config（例如另一個驗證期間）
 ```
@@ -156,14 +157,14 @@ python -m feel_engine.variants alltags --config my.yaml     # 變體也可以換
 **測試規則**：
 
 - 訓練期間 2026-09-28～10-11，驗證期間只用下一週 10-12～10-18（一個訓練期間只驗證一週，不另跑其他驗證週），即 run `train_20260928-20261011_valid_20261012-20261018`。
-- 只跑 `model.yaml` 的實驗（`bash run_experiments.sh`），不產生變體頁。每個實驗頁有五個分頁：原始葉子、合併無法比較的葉子、合併相近建議、五個體感1、五個體感2。
+- 只跑 `model.yaml` 的實驗（`bash run_experiments.sh`），不跑變體。每個實驗評估原始葉子、合併無法比較的葉子、合併相近建議，並做五個體感1、五個體感2 兩種補位。
 - 生命週期的流失併入回流（`config.yaml` 的 `regroup`，第 7 節）；lifecycle 分群為活躍、新手、一般、下滑、回流（含流失）五群。
-- 不再使用的舊結果移到 `result/{商戶}_{幣別}_{遊戲}/delete/`、`output/{商戶}_{幣別}_{遊戲}/delete/`（只移動不刪除）。
+- 不再使用的舊結果移到 `result/{agent_code}_{currency}_{game_id}/delete/`、`output/{agent_code}_{currency}_{game_id}/delete/`（只移動不刪除）。
 
-**實驗的變體**（`feel_engine/variants.py`）：改分群的值（`SEG_` 改名）、加標籤表的其他類別欄位（規則同第 7 節）或覆蓋 `five_feelings` 設定，流程與正式實驗相同（傾向分數仍用 `model.yaml` 的標籤）。資料寫到 `output/{run}/variants/{頁名}/`、頁面 `result/{run}/{頁名}.html`（頁名 = `{split}_tag_{tags}[_{後綴}]`），不在 `model.yaml` 清單、不進 `summary.html`。頁首寫變更內容，並與指定的正式實驗在同一批決策點上比較 AUC（方法同 8.2）。`run --clean` 會清掉變體頁，重跑變體指令即可。
+**實驗的變體**（`feel_engine/variants.py`）：改分群的值（`SEG_` 改名）、加標籤表的其他類別欄位（規則同第 7 節）或覆蓋 `five_feelings` 設定，流程與正式實驗相同（傾向分數仍用 `model.yaml` 的標籤）。資料寫到 `output/{run}/variants/{名稱}/`（名稱 = `{split}_tag_{tags}[_{後綴}]`），不在 `model.yaml` 清單、不進 `summary.json`。評估結果記下變更內容，並與指定的正式實驗在同一批決策點上比較 AUC（方法同 8.2）。
 
-- `new`（`lifecycle_tag_none_new.html`）：lifecycle／無；補位改為每棵樹都要有每個版本（9.4 第 4b–4d 點）；對照實驗 5。流失併入回流已是預設，所以目前與實驗 5 的「五個體感2」分頁相同。
-- `alltags`（`all_tag_alltags.html`）：all，X = 快層 ＋ 標籤表所有有資料的類別標籤（生命週期、價值、總下注額、平均下注額、下注手數、資金水位、購買特色、下注強度；價值只取低／中／高，其他每個類別都 one-hot）；對照實驗 1、4。
+- `new`（`lifecycle_tag_none_new`）：lifecycle／無；補位改為每棵樹都要有每個版本（9.4 第 4b–4d 點）；對照實驗 5。流失併入回流已是預設，所以目前與實驗 5 的「五個體感2」相同。
+- `alltags`（`all_tag_alltags`）：all，X = 快層 ＋ 標籤表所有有資料的類別標籤（生命週期、價值、總下注額、平均下注額、下注手數、資金水位、購買特色、下注強度；價值只取低／中／高，其他每個類別都 one-hot）；對照實驗 1、4。
 
 ---
 
@@ -174,7 +175,7 @@ python -m feel_engine.variants alltags --config my.yaml     # 變體也可以換
 | 區塊 | 內容 | 相關章節 | 改了要重跑 |
 |---|---|---|---|
 | `seed` | 隨機種子 | — | run |
-| `data` | 商戶／幣別／遊戲、訓練期間、驗證期間、`pre_hours`、`post_hours` | 0.1、5.1、5.3 | build |
+| `data` | `agent_code`／`currency`／`game_id`、訓練期間、驗證期間、`pre_hours`、`post_hours` | 0.1、5.1、5.3 | build |
 | `compute` | 分桶數、worker 數（只影響速度與記憶體） | 5.0 | — |
 | `modules` | `version_map`、模組設計值、基準、可上線模組 | 第 4、10 節 | build |
 | `labels` | session 間隔、Y 窗口、回訪時間、`arm_dominance` | 5.3、5.4 | build |
@@ -184,7 +185,7 @@ python -m feel_engine.variants alltags --config my.yaml     # 變體也可以換
 | `regroup` | 讀入 dataset 時併類別（目前流失併入回流）；`TAG_` 與對應的 `SEG_` 一起改 | 7、8.1 | run |
 | `tree` | `max_depth`、`min_samples_leaf`、`min_impurity_decrease` | 第 8 節 | run |
 | `leaf_eval` | 共同範圍、校準、平衡與合併的門檻、bootstrap 次數 | 9.1、9.2 | evaluate |
-| `five_feelings`、`five_feelings_2` | 五個體感補位（後者覆蓋前者，用在「五個體感2」分頁） | 9.4 | evaluate |
+| `five_feelings`、`five_feelings_2` | 五個體感補位（後者覆蓋前者，產生「五個體感2」） | 9.4 | evaluate |
 
 `config.yaml` 須滿足 `train_start` ≤ `train_end` < `valid_start` ≤ `valid_end`。
 
@@ -363,9 +364,9 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 - X 由 `model.yaml` 決定：`fast`（每個實驗都放）＋ `tags[實驗的 tags]`（不累加）。只能放 `GP_`／`SY_`／`NGP_`／`TAG_` 開頭的欄位；`arm`、`arm_ratio`（用到之後 20 手）、`SEG_`、Y、`w_cap`、索引放入會報錯。每個欄位寫成「欄位: 中文名稱」，中文名稱用在樹圖與規則。
 - 編碼：數值缺值填 `missing.fill`（−1），`missing.add_isna` 為 true 時另加 `<欄位>_isna`；文字欄位依訓練資料的類別 one-hot（驗證期間未見過的類別 → 全 0）；訓練資料中為常數的欄移除。
 - `model.yaml` 的 `categories` 限定文字欄位只對哪些類別做 one-hot，其他類別全為 0、不會單獨成為分支條件。目前 `TAG_value_combined: [低, 中, 高]`。
-- 輸出 `output/{run}/model/{split}/tag_{tags}/`（供程式讀取）：`tree_rules.json`（節點的左右子節點、提問、訓練期間筆數與加權流失率；葉子規則；X 欄位、超參數、model.yaml 路徑與指紋、run 當時的 dataset 簽章與 `regroup`）、`valid_predictions.parquet`（驗證期間每筆的群、樹、葉子、預測流失機率）。給人看的決策樹畫在該實驗的 HTML（第 9 節）。
+- 輸出 `output/{run}/model/{split}/tag_{tags}/`（供程式讀取）：`tree_rules.json`（節點的左右子節點、提問、訓練期間筆數與加權流失率；葉子規則；X 欄位、超參數、model.yaml 路徑與指紋、run 當時的 dataset 簽章與 `regroup`）、`valid_predictions.parquet`（驗證期間每筆的群、樹、葉子、預測流失機率）。
 - `run --clean`（`run_experiments.sh` 預設）先清掉舊的實驗結果，避免殘留舊設定或已移出清單的實驗。
-- 樹圖的提問：數值「X ≤ t？」（左 = 是；整數欄位寫成整數）；門檻落在缺值填補值與最小觀測值之間 →「X 缺值？」；門檻落在最小與次小觀測值之間 →「X = 最小值？」；左分支含缺值時註明「含缺值」；one-hot、0／1 欄位 →「X = 類別？」「X = 1？」（左 = 否）。
+- 節點的提問（`tree_rules.json` 的 `text`）：數值「X ≤ t？」（左 = 是；整數欄位寫成整數）；門檻落在缺值填補值與最小觀測值之間 →「X 缺值？」；門檻落在最小與次小觀測值之間 →「X = 最小值？」；左分支含缺值時註明「含缺值」；one-hot、0／1 欄位 →「X = 類別？」「X = 1？」（左 = 否）。
 - 葉子規則：同一欄位同方向只留最嚴格的門檻；數值欄位兩個方向都有時寫成區間「a < x ≤ b」。
 
 ### 8.1 三種切分
@@ -384,11 +385,11 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 
 ### 8.2 實驗比較（AUC ＋ 信心）
 
-`run` 結束時（或 `compare`）讀所有已跑過的 `valid_predictions.parquet`，依 `model.yaml` 的 `experiments` 排序（清單外的附在最後並標示），輸出 `result/{run}/summary.html`；`evaluate` 結束時再重做一次，加入信心分數。內容依序為總覽表、AUC（圖與表）、信心（表與評分依據）。不放留存率（避免被誤用）。
+`run` 結束時（或 `compare`）讀所有已跑過的 `valid_predictions.parquet`，依 `model.yaml` 的 `experiments` 排序（清單外的附在最後並標示），輸出 `output/{run}/summary.json`（每個實驗的 AUC 與區間、與基準的差與判定、信心分數、共同樣本大小）；`evaluate` 結束時再重做一次，加入信心分數。不放留存率（避免被誤用）。
 
 - 共同樣本：每個實驗都有預測的驗證期間決策點（value 只建模低／中／高 → 共同樣本 = 這三群），AUC 與信心都在同一批決策點上計算。
 - **AUC**：以 `w_cap` 加權，只看分不分得出誰會離開。95% 區間與「與基準 all／無的差」用玩家層級 Poisson(1) bootstrap `bootstrap_reps` 次，所有實驗同一組重抽權重；差的 95% 區間不含 0 才寫「較佳／較差」，否則「無顯著差異」。
-- **信心分數（0–100）** = 100 × (高佔比 ＋ 0.5 × 中佔比)。佔比 = 共同樣本中落在該信心等級葉子的決策點比例（`w_cap` 加權），維持現狀的葉子不計入；代表「可以選版本的決策點中，多少能拿到可信的版本建議」。以合併無法比較後的葉子計算（9.2）；`leaf_confidence.json` 比預測舊時顯示「尚未 evaluate」；全部都是維持現狀時不給分。
+- **信心分數（0–100）** = 100 × (高佔比 ＋ 0.5 × 中佔比)。佔比 = 共同樣本中落在該信心等級葉子的決策點比例（`w_cap` 加權），維持現狀的葉子不計入；代表「可以選版本的決策點中，多少能拿到可信的版本建議」。以合併無法比較後的葉子計算（9.2）；`leaf_confidence.json` 比預測舊時不給分（尚未 evaluate）；全部都是維持現狀時不給分。
 - 給分依據（信心等級的定義見 9.2）：
 
 | 信心 | 給分 | 理由 |
@@ -436,10 +437,7 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 - **合併相近建議**：在合併無法比較之後，由下往上，同一個上層節點底下的兩片葉子建議的版本相同（高／中／低 → 最高留存 arm；維持現狀 → 最多的 arm；無法比較不併）→ 合併、可一路往上。建議不同但兩片都不是高信心 → 只有在這棵樹併完相同建議後仍超過 `similar_merge_over_leaves` 片時才合併。合併後重算，再依新結果合併，直到不再變化（最多 10 輪）。
 - 兩種合併都只影響版本建議，決策樹與 AUC 不變。
 - bootstrap：先聚合成「玩家 × 葉子 × arm」的加總（稀疏矩陣），每次給每位玩家一個 Poisson(1) 權重，以矩陣運算算完（W 固定）。
-- 輸出：每個實驗一頁 `result/{run}/{split}_tag_{tags}.html`，分頁「原始葉子」「合併無法比較的葉子」「合併相近建議」，`five_feelings.enabled` 時再加五個體感分頁（9.4）；多棵樹的實驗上方有「切換決策樹」按鈕。每棵樹：
-  - 決策樹（SVG，開啟時縮到一個畫面內，可縮放）：內部節點寫提問與訓練期間筆數、流失率，線上標「是／否」；葉子寫編號、最佳 arm（以 arm 顏色填色）、信心，無法比較為灰色；維持現狀寫葉子的整體留存率。
-  - 葉子 × arm 留存率熱圖：列 = 葉子編號（不寫規則），另列驗證決策點、驗證玩家數、整體留存；欄 = arm，格內加權留存率與共同範圍內的「玩家數／決策點筆數」，★ = 最高，樣本不足或未納入比較為灰色只標 n；最後兩欄 = 最佳 arm、信心；滑鼠停留顯示 95% 區間、有效樣本與明細。
-- 另寫 `leaf_confidence.json`（每片葉子的信心與合併對照，供 summary.html 算信心分數）。
+- 輸出（`output/{run}/model/{split}/tag_{tags}/`）：`leaf_confidence.json`（每片葉子的信心與合併對照，供 summary.json 算信心分數；`simple_nodes`、`simple_best` = 合併相近建議後的葉子節點與每片葉子的建議版本、信心、建議與次高版本的加權留存率）；`evaluation/`（三種葉子的葉子 × arm 統計、95% 區間、兩次合併的節點、補位結果、變體的比較資料；`evaluation/bundle.py`）。
 
 ### 9.3 驗收範例
 
@@ -466,8 +464,13 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
    - 4b. **一定要補到**（`force_coverage`）：門檻內補不到時，改用門檻外、有比出差距的候選；目標在「每個 v 補到片數」之後加「門檻外的片數最少」。選中的門檻外候選標「超過門檻」並寫超過哪些門檻（`five_feelings.json` 的 `outside`）。仍補不到只會是沒有可比區或葉子已分給其他版本。
    - 4c. **每棵樹都有每個版本**（`every_version_per_tree`）：改以每棵樹計，該樹的葉子沒建議到的版本都要在該樹的葉子內補一片。一片葉子可補多個版本：依序補，後補的在扣掉前面子規則後的其餘部分重新挖子規則、比較（r 不變）。每棵樹分開窮舉每個 v 補在哪片葉子與先後，依序取：補到的 v 最多 → 門檻外的片數最少 → 整體影響最小。不看 `placements_many_trees`、`min_per_tree`。`five_feelings.json` 加 `need`（每棵樹要補的版本），`unplaced` 每筆帶 `tree`，後補的 `placed` 帶 `after`（先補的版本）。
    - 4d. **4c 的差距上限**：差距點估計一律 ≤ `max_loss_pp`；`force_coverage` 只放寬可比較比例。只剩差距超過的候選時寫「最小差距 x.xx pp > 上限」。
-5. **輸出**：正式實驗頁兩個分頁：「五個體感1」= `five_feelings`（每個版本在整個實驗至少出現一次）；「五個體感2」= `five_feelings` 再覆蓋 `five_feelings_2`（每棵樹都要有每個版本）。變體頁一個「五個體感」分頁，用變體自己的設定。每個分頁：樹圖在被選中的葉子下接子規則（新增的葉子標驗證期間筆數）、葉子 × 版本留存率表、補位結果表、其他候選（收合）。結果另寫 `five_feelings.json`（五個體感2 為 `five_feelings_2.json`）。`summary.html`、`leaf_confidence.json`、前三個分頁不受影響。
+   - 4e. **不能讓任何一群的預估局數下降**（`no_spin_loss`，預設 true）：每棵樹（一群玩家）補位的整體影響總和 ≤ 該樹建議規則的預估留存提升（`rule_gain_pp` = Σ葉子 共同範圍內 `w_cap` 總和 ×（建議版本的 DR 加權留存率 − 實際加權留存率），以全部驗證決策點的 `w_cap` 總和為分母，與整體影響同尺度；為負時預算 = 0）。局數提升率 = 現況離場率 ÷ 照規則離場率 − 1 與留存提升同號，所以每群、全部玩家的預估局數都不會下降。整數規劃加上每棵樹的預算限制；4c 的窮舉只採用不超過預算的組合（仍是補到的 v 最多優先）。有可用位置卻因預算補不到時寫「補了會讓這群玩家的預估局數下降」。`five_feelings.json` 加 `no_spin_loss`：每棵樹的 `rule_gain_pp`、`fill_impact_pp`、`net_pp`。
+5. **輸出**：正式實驗兩種補位：「五個體感1」= `five_feelings`（每個版本在整個實驗至少出現一次）；「五個體感2」= `five_feelings` 再覆蓋 `five_feelings_2`（每棵樹都要有每個版本）。變體一種「五個體感」，用變體自己的設定。結果寫 `five_feelings.json`（五個體感2 為 `five_feelings_2.json`；`placed` 的 `rules` = 子規則的數值條件，完整精度）並存進 `evaluation/`。`summary.json`、`leaf_confidence.json` 不受影響。
 6. **限制**：子規則的位置與挑選都在驗證期間，挑損失最小的候選會讓損失偏樂觀；子規則內 O 以外的決策點也給 v，但沒有證據（看可比較比例）。要在更多狀態評估少用的版本，需要遊戲端小比例隨機發放。
+
+### 9.5 交付檔
+
+交付檔（規則檔、走樹函式、標籤資料、報告）由本機的 `report/` 產生，說明在 `report/README.md`。`feel_engine` 提供的欄位：`tree_rules.json` 內部節點的 `split`（X 欄位、類型、原欄位、類別、完整精度門檻）、`leaf_confidence.json` 的 `simple_nodes` 與 `simple_best`、`five_feelings*.json` 補位的 `rules`。
 
 ---
 
@@ -507,11 +510,11 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 4. 另列：落在 `untested_modules` 的佔比、每 4 小時的差距。
 5. 依價值、生命週期各分組列一次；另輸出下注額加權的留存（權重再乘當手 `SY_bet`）。
 
-結果加進該實驗的 HTML：各葉子選定模組、離線評估、單一版本葉子。
+結果加進該實驗的評估結果：各葉子選定模組、離線評估、單一版本葉子。
 
 ### 11.2 實驗比較（策略）
 
-輸出加進 `result/{run}/summary.html` 或另一頁（實驗與順序同 8.2；實作時再與使用者確認呈現內容）：
+輸出加進 `summary.json` 或另一份結果（實驗與順序同 8.2；實作時再與使用者確認呈現內容）：
 
 | 表 | 內容 |
 |---|---|
@@ -615,7 +618,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 - 編碼：缺值 → −1 ＋ `_isna`；one-hot 依訓練類別，未見過的類別 → 全 0；常數欄移除。
 - 葉子規則可讀（`≤`／`>`、`= 類別`／`≠ 類別`），同欄位條件合併；葉子編號 `群/Lk` 由左到右。
 - `sample_weight` = `w_cap`：流失列加權後葉子流失率上升。
-- 訓練期間長樹、驗證期間預測與 AUC；樹的節點（左右子節點、提問、筆數）完整寫進 `tree_rules.json`；提問的讀法（缺值、= 最小值、整數門檻、one-hot、0／1）；`tree_rules.json` 記下 dataset 簽章。
+- 訓練期間長樹、驗證期間預測與 AUC；樹的節點（左右子節點、提問、筆數）完整寫進 `tree_rules.json`；提問的讀法（缺值、= 最小值、整數門檻、one-hot、0／1）；內部節點記下完整精度的切分（`split`）；路徑轉數值條件（同方向留最嚴格、one-hot 讀成 ==／!=）；`tree_rules.json` 記下 dataset 簽章。
 - split = value：群內 `TAG_value_combined` 不放入 X；訓練期間不足的群沿用 all（`splits.groups` 列出的群也一樣）；未列出的群不建模、不評估；all 樹也要達到訓練樣本門檻。
 - 自建樹的群在驗證期間沒有決策點 → 該群不預測（驗證 0 筆），其他群照常。
 - `categories` 白名單：未列出的類別 one-hot 全為 0。
@@ -638,22 +641,21 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 - 合併相近建議：兩個子葉子建議同一版本 → 合併，可一路併到根；建議不同但兩片都不是高信心 → 只在這棵樹併完相同建議後仍超過 `similar_merge_over_leaves` 片時合併（這一輪不再往上）；有一邊是高信心或無法比較就不併。
 - 維持現狀：版本 a 佔 90% 且只有 a 樣本足夠 → `dominant_share` 0.8 時判維持現狀、0.9 時判低（要「超過」門檻）；維持現狀的葉子在「合併無法比較」時不合併；「合併相近建議」時當成版本 X，可和建議 X 的葉子合併。
 - 葉子內校準：平均偏 0.6 個標準差的 arm 校準後對齊到 ±0.05 內、判平衡、有效樣本變少；完全不重疊的 arm 對不齊、仍判未平衡。
+- `simple_best`：建議版本（無法比較 = null、維持現狀 = 最多版本、留存用葉子實際留存）、次高版本與加權留存率。
 - evaluate 前的檢查：dataset 簽章不同、`regroup` 與 run 時不同（沒記的舊輸出 = 沒合併）、或 X 欄位／缺值設定與 `model.yaml` 不同 → 回報原因；舊輸出沒有簽章時不擋；預測在 dataset 找不到的筆數。
 - 第 10–11 節實作時補：高倍數展開成 M4、M5（`uplift` 相同、並列）；單一版本葉子（只有保護傘合格 → 清單 [M1]、信心低、`single_arm`）；各實驗的 W 逐筆相同，差距用同一組 Poisson 權重，區間含 0 → 「無顯著差異」。
 
-### 13.5 `test_pages.py`
+### 13.5 `test_config.py`、`test_bundle.py`
 
-- 決策樹 SVG 含提問、是／否、葉子編號、最佳 arm、信心；合併後的節點畫成葉子（名稱 `L1–L2`）。
-- 熱圖：樣本不足的格子為灰色、只標 n；只有一個 arm 樣本足夠的葉子標「無法比較」、不標 ★；只寫葉子編號、不寫規則。
-- 熱圖有整體留存欄；決策樹方框寫留存率（不是流失率），葉子寫最佳版本與它的加權留存率；維持現狀的葉子寫「維持現狀_0」、不標 ★。
-- `config.yaml`：`train_start` ≤ `train_end` < `valid_start` ≤ `valid_end`；快取與輸出資料夾由商戶／幣別／遊戲決定（不含日期）；舊的 `analysis_date`、`train_date`、`bet_records_dir`、`tag_dir` 報錯；輸出路徑 = `{商戶}_{幣別}_{遊戲}/train_{起}-{迄}_valid_{起}[-{迄}]`。
-- summary：總覽表有 AUC 與信心分數（合併後）；尚未 evaluate 的實驗標「尚未 evaluate」；附評分依據。
+- `config.yaml`：`train_start` ≤ `train_end` < `valid_start` ≤ `valid_end`；快取與輸出資料夾由 `agent_code`／`currency`／`game_id` 決定（不含日期）；舊鍵名 `merchant`、`game` 報錯（要改成資料來源的名稱）；舊的 `analysis_date`、`train_date`、`bet_records_dir`、`tag_dir` 報錯；輸出路徑 = `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]`；變體的路徑與正式實驗分開。
+- 評估結果（`evaluation/`）寫入再讀回不變（表格、合併節點、補位結果）；`feel_engine` 不 import 產生頁面的程式（`report`）。
 
 ### 13.6 其他
 
 - `test_five.py`：9.4 的子規則、挑位置與各補位選項。
 - `test_variants.py`：加標籤的規則同第 7 節；變體的輸出路徑。
 - `test_cli.py`：evaluate 只讀驗證期間的日子；run 讀訓練期間與驗證期間；讀入時套用 `regroup`。
+- 頁面與交付檔的測試在 `report/tests/`（本機）。
 
 ---
 
