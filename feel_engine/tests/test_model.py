@@ -343,3 +343,33 @@ def test_tree_rules_record_the_regroup(tmp_path):
     path = write_split_outputs(res, tmp_path / "m", mcfg, tmp_path / "m" / "p.parquet",
                                regroup={"TAG_lifecycle": {"流失": "回流"}})
     assert json.loads(path.read_text(encoding="utf-8"))["regroup"] == {"TAG_lifecycle": {"流失": "回流"}}
+
+
+# ---------------------------------------------------------------------------
+# 規則檔用：每個節點的原始切分（完整精度門檻）、路徑轉數值條件
+# ---------------------------------------------------------------------------
+def test_tree_nodes_carry_exact_split_for_rule_files():
+    """內部節點記下 sklearn 的 X 欄位與完整精度門檻（給 deliver 的規則檔）；葉子沒有切分。"""
+    gt = fit_tree(toy_frame(), ["GP_a", "TAG_x"], "高", fill=-1, add_isna=False, max_depth=2, min_samples_leaf=20, seed=42)
+    t = gt.tree.tree_
+    for n in gt.nodes:
+        if n["left"] == -1:
+            assert "split" not in n
+            continue
+        s = n["split"]
+        col = gt.encoder.columns[int(t.feature[n["id"]])]
+        assert s["column"] == col and s["threshold"] == float(t.threshold[n["id"]])
+        assert (s["kind"], s["source"], s["category"]) == gt.encoder.kinds[col]
+
+
+def test_numeric_path_tightens_same_direction_and_reads_one_hot():
+    from feel_engine.modeling.model import numeric_path
+
+    enc = fit_encoder(pd.DataFrame({"GP_x": [0.1, 0.5, 0.9], "TAG_v": ["低", "高", "低"]}), ["GP_x", "TAG_v"], fill=-1,
+                      add_isna=False)
+    col = {c: i for i, c in enumerate(enc.columns)}
+    conds = [(col["GP_x"], "le", 0.8), (col["TAG_v=高"], "le", 0.5), (col["GP_x"], "le", 0.6), (col["GP_x"], "gt", 0.2)]
+    assert numeric_path(enc, conds) == [{"feature": "GP_x", "op": "<=", "threshold": 0.6},
+                                        {"feature": "GP_x", "op": ">", "threshold": 0.2},
+                                        {"feature": "TAG_v", "op": "!=", "value": "高"}]
+    assert numeric_path(enc, [(col["TAG_v=高"], "gt", 0.5)]) == [{"feature": "TAG_v", "op": "==", "value": "高"}]

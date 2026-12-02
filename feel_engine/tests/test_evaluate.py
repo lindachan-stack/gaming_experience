@@ -349,3 +349,24 @@ def test_predictions_missing_from_dataset_are_counted():
     pred = pd.DataFrame({"member_account": ["a", "c", "z"], "spin_ts": [1, 3, 9], "葉子": ["L1", "L1", "L2"]})
     assert unmatched_predictions(pred, V) == 1
     assert unmatched_predictions(pred.iloc[:2], V) == 0
+
+
+def test_leaf_summary_records_recommended_version_and_retentions():
+    """leaf_confidence.json 的 simple_best：每片葉子的建議版本、信心、建議與次高版本的加權留存率、葉子筆數與實際留存。"""
+    from feel_engine.evaluation.evaluate import leaf_summary
+
+    best = pd.DataFrame([
+        {"葉子": "t/L1", "樣本足夠 arm 數": 2, "信心": "中", "最高留存 arm": "a", "次高 arm": "b", "最多版本": "b",
+         "加權留存率": 0.95, "葉子決策點": 1000, "葉子留存率": 0.93, "可比較比例": 0.9},
+        {"葉子": "t/L2", "樣本足夠 arm 數": 1, "信心": "維持現狀", "最高留存 arm": "c", "次高 arm": "—", "最多版本": "c",
+         "加權留存率": 0.97, "葉子決策點": 500, "葉子留存率": 0.96, "可比較比例": 0.2},
+        {"葉子": "t/L3", "樣本足夠 arm 數": 0, "信心": "—", "最高留存 arm": "—", "次高 arm": "—", "最多版本": "a",
+         "加權留存率": np.nan, "葉子決策點": 50, "葉子留存率": 0.8, "可比較比例": 0.0},
+    ])
+    stats = pd.DataFrame([{"葉子": "t/L1", "arm": "a", "加權留存率": 0.95}, {"葉子": "t/L1", "arm": "b", "加權留存率": 0.94},
+                          {"葉子": "t/L2", "arm": "c", "加權留存率": 0.97}])
+    out = leaf_summary(best, stats)
+    assert out["t/L1"] == {"arm": "a", "conf": "中", "retention": 0.95, "second_arm": "b", "second_retention": 0.94,
+                           "leaf_decision_points": 1000, "leaf_retention": 0.93, "comparable_share": 0.9}
+    assert out["t/L2"]["arm"] == "c" and out["t/L2"]["second_arm"] is None and out["t/L2"]["retention"] == 0.96
+    assert out["t/L3"]["arm"] is None and out["t/L3"]["retention"] is None and out["t/L3"]["conf"] == "無法比較"

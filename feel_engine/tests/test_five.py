@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from feel_engine.evaluation.five import (CARVED, ELSEWHERE, LOW_RANGE, NO_RANGE, OVER_LIMIT, PLACED, PLACED_OUTSIDE, TAKEN, UNPLACED_TAKEN, augment_tree,
+from feel_engine.evaluation.five import (CARVED, ELSEWHERE, LOW_RANGE, NO_RANGE, OVER_LIMIT, PLACED, PLACED_OUTSIDE, SPIN_LOSS, TAKEN, UNPLACED_TAKEN, augment_tree,
                                          choose_placement, compare_pair, fill_versions, mine_sub_rule, FiveResult,
                                          place_every_version,
                                          recommendations, tree_shortfall, used_versions)
@@ -380,3 +380,60 @@ def test_augment_tree_chains_second_placement_on_rest():
     for text in ("補位 _1 · 92.0%", "補位 _2 · 92.0%", "今日已玩手數 &gt; 50？", "驗證 280 筆", "驗證 100 筆", "驗證 180 筆"):
         assert text in svg
     assert sum(1 for n in nodes if n["left"] == -1) == 4                # L2、_1 補位、_2 補位、L1 其餘
+
+
+def test_choose_placement_no_spin_loss_keeps_each_tree_within_rule_gain():
+    """no_spin_loss：每棵樹補位的 impact_pp 總和 ≤ 該樹建議規則的提升（預算）；超過預算的改補到別棵樹或不補。"""
+    cands = [{**cand("a_1", "活躍/L1", 1.5, 0.01), "tree": "活躍"},       # 損失 0.015
+             {**cand("a_1", "新手/L1", 1.8, 0.02), "tree": "新手"}]       # 損失 0.036
+    placed, _ = choose_placement(cands, ["a_1"], 2.0, 0.5)
+    assert [p["leaf"] for p in placed] == ["活躍/L1"]                       # 不設限：整體損失較小的活躍
+    placed, unplaced = choose_placement(cands, ["a_1"], 2.0, 0.5, budgets={"活躍": 0.01, "新手": 0.05})
+    assert [p["leaf"] for p in placed] == ["新手/L1"] and unplaced == []    # 活躍預算 0.01 < 0.015 → 改補新手
+    placed, unplaced = choose_placement(cands, ["a_1"], 2.0, 0.5, budgets={"活躍": 0.01, "新手": 0.0})
+    assert placed == [] and unplaced == [{"version": "a_1", "reason": SPIN_LOSS}]
+
+
+def test_place_every_version_no_spin_loss_drops_costliest_fill():
+    """every_version_per_tree ＋ no_spin_loss：補齊兩個版本會超過預算 → 只補得下的那個，另一個標 SPIN_LOSS。"""
+    table = {("活躍/L1", "a_1"): (1.5, 1.0), ("活躍/L2", "a_3"): (0.5, 1.0)}
+    rows_of = {}
+
+    def mine_slot(leaf, idx, r_arm, versions, after):
+        out = []
+        for v in versions:
+            hit = None if after else table.get((leaf, v))
+            c = {"version": v, "tree": "活躍", "leaf": leaf, "base_version": r_arm, "gap_pp": None,
+                 **({"after": after} if after else {})}
+            if hit is not None:
+                c.update(gap_pp=hit[0], impact_pp=0.01 * hit[0], comparable_share=hit[1])
+                rows_of[id(c)] = idx[:10]
+            out.append(c)
+        return out
+
+    rec = {"活躍/L1": "a_0", "活躍/L2": "a_0"}
+    leaf_rows = {"活躍/L1": np.arange(100), "活躍/L2": np.arange(100, 200)}
+
+    def run(budgets):
+        res = FiveResult(["a_0"], ["a_1", "a_3"], per_tree=True, need={"活躍": ["a_1", "a_3"]})
+        for leaf in rec:
+            res.candidates += mine_slot(leaf, leaf_rows[leaf], "a_0", ["a_1", "a_3"], [])
+        place_every_version(res, rec, leaf_rows, rows_of, mine_slot, ["活躍"], 2.0, 0.5, budgets)
+        return res
+
+    assert sorted(p["version"] for p in run(None).placed) == ["a_1", "a_3"]                 # 不設限：兩個都補（損失 0.02）
+    res = run({"活躍": 0.01})                                                               # 預算 0.01：只放得下 a_3（0.005）
+    assert [p["version"] for p in res.placed] == ["a_3"]
+    assert res.unplaced == [{"version": "a_1", "tree": "活躍", "reason": SPIN_LOSS}]
+
+
+def test_fill_versions_keeps_exact_numeric_conditions_for_rule_files():
+    """補位子規則另存數值條件（完整精度門檻），five_feelings.json 也帶出來，給 deliver 的規則檔。"""
+    df, feat, best, rules, ps = experiment_frame()
+    res = fill_versions(df, feat, np.arange(len(feat)), best, rules, ps, LE, {"max_loss_pp": 2.0, "sub_rule_depth": 2},
+                        seed=0)
+    (p,) = res.placed
+    (r,) = p["rules"]
+    assert (r["feature"], r["op"]) == ("GP_x", "<=")
+    assert f"{r['threshold']:.6g}" == p["conditions"][0].split("≤ ")[1]
+    assert res.to_json(2.0)["placed"][0]["rules"] == p["rules"]

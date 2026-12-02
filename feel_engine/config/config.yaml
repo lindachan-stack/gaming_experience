@@ -87,6 +87,8 @@ five_feelings:                       # 五個體感補位（SPEC 9.4）；變體
   force_coverage: false              # true：門檻內補不到時，改用門檻外的候選（標「超過門檻」）
   every_version_per_tree: false      # true：每棵樹的葉子沒建議到的版本，都在該樹內補一片
   sub_rule_depth: 2                  # 子規則最多幾個條件
+  no_spin_loss: true                 # true：補位不能讓任何一群玩家（每棵樹）的預估局數下降：
+                                     #   該樹補位的留存損失合計 ≤ 該樹建議規則的預估留存提升（因此全部玩家也不會下降）
 five_feelings_2:                     # 「五個體感2」分頁 = five_feelings 再覆蓋這些值（變體頁不產生）
   every_version_per_tree: true
   force_coverage: true               # 只放寬可比區佔比；比原建議低超過 max_loss_pp 的位置仍不用

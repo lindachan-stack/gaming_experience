@@ -135,6 +135,8 @@ def _five_note(label: str, five: FiveResult, ff: dict, min_share: float, max_los
             + ("每棵樹內每個版本各一條（every_version_per_tree：每棵樹都要有每個版本）" if five.per_tree
                else "每個版本在整個實驗至少一條")
             + "，挑整體留存損失最小的位置"
+            + ("；補位不能讓任何一群玩家的預估局數下降（no_spin_loss：每棵樹補位的留存損失合計 ≤ 該樹建議規則的預估提升）"
+               if five.no_spin_loss else "")
             + (f"；這個實驗的決策樹超過 {int(ff.get('many_trees', 3))} 棵，每個版本補 {five.per_version} 片、分在不同的樹"
                if five.per_version > 1 else "")
             + (f"；每棵樹至少補 {five.min_per_tree} 片（min_per_tree，優先於每個版本的片數）" if five.min_per_tree else "")
@@ -144,6 +146,25 @@ def _five_note(label: str, five: FiveResult, ff: dict, min_share: float, max_los
                 "（先求門檻外的片數最少，再求整體留存損失最小），標「超過門檻」")
                if five.force else "")
             + "。")
+
+
+def leaf_summary(best: pd.DataFrame, stats: pd.DataFrame) -> dict[str, dict]:
+    """leaf_confidence.json 的 simple_best（deliver 的規則檔與報告用）：每片葉子的建議版本（同 recommended_version；
+    無法比較 = None）、信心、建議版本的加權留存率（維持現狀 = 葉子實際留存率）、次高版本與其加權留存率、
+    葉子驗證期間決策點、實際留存率、可比較比例。"""
+    est = stats.set_index(["葉子", "arm"])["加權留存率"].to_dict()
+    num = lambda x: None if x is None or pd.isna(x) else float(x)          # noqa: E731
+    out = {}
+    for r in best.to_dict(orient="records"):
+        conf, arm = pages.display_conf(r), recommended_version(r)
+        second = r.get("次高 arm") if r.get("次高 arm") not in (None, "—") and conf != KEEP_CURRENT else None
+        out[r["葉子"]] = {
+            "arm": arm, "conf": conf,
+            "retention": num(r["葉子留存率"]) if conf == KEEP_CURRENT else (num(est.get((r["葉子"], arm))) if arm else None),
+            "second_arm": second, "second_retention": num(est.get((r["葉子"], second))) if second else None,
+            "leaf_decision_points": int(r["葉子決策點"]), "leaf_retention": num(r["葉子留存率"]),
+            "comparable_share": num(r.get("可比較比例"))}
+    return out
 
 
 def prepare_evaluation(valid: pd.DataFrame, cfg: dict, mcfg: dict) -> tuple[pd.DataFrame, Propensity, pd.DataFrame,
@@ -254,7 +275,7 @@ def evaluate_experiment(rp: RunPaths, cfg: dict, split: str, tags: str, title: s
                  else [("five", "五個體感", ff, "")])
     fives: dict[str, tuple[str, dict, FiveResult]] = {}
     for key, label, f, suffix in modes:       # SPEC 9.4：以「合併相近建議」為準補位
-        res = fill_versions(df.assign(葉子=df["葉子"].map(rename_s)), V, ps.rows, best_s, rules, ps, le, f, seed)
+        res = fill_versions(df.assign(葉子=df["葉子"].map(rename_s)), V, ps.rows, best_s, rules, ps, le, f, seed, stats_s)
         rp.five_feelings(split, tags, suffix).write_text(json.dumps(res.to_json(max_loss), ensure_ascii=False, indent=1),
                                                          encoding="utf-8")
         fives[key] = (label, f, res)
@@ -274,7 +295,9 @@ def evaluate_experiment(rp: RunPaths, cfg: dict, split: str, tags: str, title: s
     rp.leaf_confidence(split, tags).write_text(json.dumps({
         "propensity_model": ps.model, "balance_calibration": bool(le.get("balance_calibration", True)),
         "orig": conf(best_o), "merged": conf(best_m), "merge_map": rename,
-        "simple": conf(best_s), "simple_map": rename_s}, ensure_ascii=False, indent=1), encoding="utf-8")
+        "simple": conf(best_s), "simple_map": rename_s,
+        "simple_nodes": {name: {str(node): leaf for node, leaf in simple[name][1].items()} for name in rules["trees"]},
+        "simple_best": leaf_summary(best_s, stats_s)}, ensure_ascii=False, indent=1), encoding="utf-8")
     skipped = [g["群"] for g in rules["groups"] if g["策略"] == "不建模"]
     n_conf = best_m.assign(c=[pages.display_conf(r) for r in best_m.to_dict(orient="records")])["c"].value_counts()
     cmp_m = best_m[best_m["樣本足夠 arm 數"] >= 2]                # 頁首只報合併無法比較後的葉子

@@ -255,6 +255,26 @@ def _render_path(enc: Encoder, conds: list[tuple[int, str, float]]) -> list[str]
     return out
 
 
+def numeric_cond(kind: str, src: str, cat: str, op: str, thr: float) -> dict:
+    """一個切分方向的數值條件（給 deliver 的規則檔）：數值欄 {feature, op: <=／>, threshold}；
+    one-hot 的「≤ 0.5」= 不是該類別 {feature, op: !=, value}，「> 0.5」= 是；_isna 的「≤ 0.5」= 非缺值。"""
+    if kind == "onehot":
+        return {"feature": src, "op": "!=" if op == "le" else "==", "value": cat}
+    if kind == "isna":
+        return {"feature": src, "op": "not_null" if op == "le" else "is_null"}
+    return {"feature": src, "op": "<=" if op == "le" else ">", "threshold": float(thr)}
+
+
+def numeric_path(enc: Encoder, conds: list[tuple[int, str, float]]) -> list[dict]:
+    """路徑條件 → 數值條件（完整精度）；同一 X 欄位同方向只留最嚴格的門檻，順序同 _render_path。"""
+    tight: dict[tuple[int, str], float] = {}
+    for f, op, thr in conds:
+        key = (f, op)
+        tight[key] = thr if key not in tight else (min(tight[key], thr) if op == "le" else max(tight[key], thr))
+    return [numeric_cond(*enc.kinds[enc.columns[f]], op, tight[(f, op)])
+            for f in dict.fromkeys(f for f, _, _ in conds) for op in ("le", "gt") if (f, op) in tight]
+
+
 def _threshold_text(info: dict, thr: float) -> str:
     """整數欄位：x ≤ 35.5 等同 x ≤ 35；其他取 4 位有效數字。"""
     return f"{int(np.floor(thr)):,}" if info.get("integer") else f"{thr:.4g}"
@@ -317,7 +337,11 @@ def _tree_nodes(tree: DecisionTreeClassifier, enc: Encoder, X: np.ndarray, y: np
         if left == -1:
             node["leaf"] = leaf_names[i]
         else:
-            node.update(node_test(enc, int(t.feature[i]), float(t.threshold[i])))
+            col = enc.columns[int(t.feature[i])]
+            kind, src, cat = enc.kinds[col]
+            node.update(node_test(enc, int(t.feature[i]), float(t.threshold[i])),
+                        split={"column": col, "kind": kind, "source": src, "category": cat,
+                               "threshold": float(t.threshold[i])})      # 完整精度（deliver 的規則檔用）
         nodes.append(node)
     return nodes
 
