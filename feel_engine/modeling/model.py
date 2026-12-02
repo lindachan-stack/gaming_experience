@@ -383,7 +383,7 @@ def fit_split(train: pd.DataFrame, valid: pd.DataFrame, split: str, tags: str, c
         "categories": mcfg.get("categories") or {},
         "fill": mcfg["missing"]["fill"], "add_isna": bool(mcfg["missing"]["add_isna"]), "seed": int(cfg["seed"]),
     }
-    dates = {k: str(cfg["data"][k]) for k in ("merchant", "currency", "game", "train_start", "train_end", "valid_start", "valid_end")}
+    dates = {k: str(cfg["data"][k]) for k in ("agent_code", "currency", "game_id", "train_start", "train_end", "valid_start", "valid_end")}
 
     def fit(rows: pd.DataFrame, use_cols: list[str], name: str, leaf_min: int) -> GroupTree:
         return fit_tree(rows, use_cols, name, fill=params["fill"], add_isna=params["add_isna"],

@@ -28,7 +28,7 @@ MCFG = {
 }
 CFG = {
     "seed": 42,
-    "data": {"merchant": "TCG", "currency": "PHP", "game": "22071",
+    "data": {"agent_code": "TCG", "currency": "PHP", "game_id": "22071",
              "train_start": "2026-08-27", "train_end": "2026-08-28", "valid_start": "2026-08-29", "valid_end": "2026-08-29"},
     "tree": {"max_depth": 3, "min_samples_leaf": 20},
     "splits": {"min_segment_train_n": 300},
@@ -192,7 +192,7 @@ def test_split_all_trains_one_tree_on_train_day_and_predicts_valid_day():
     g = res.groups.set_index("群")
     assert g.loc["all", "訓練"] == 500 and g.loc["all", "驗證"] == 500 and g.loc["all", "策略"] == "自建樹"
     assert len(res.predictions) == 500 and res.auc_valid > 0.95
-    assert res.dates == {"merchant": "TCG", "currency": "PHP", "game": "22071",
+    assert res.dates == {"agent_code": "TCG", "currency": "PHP", "game_id": "22071",
                          "train_start": "2026-08-27", "train_end": "2026-08-28", "valid_start": "2026-08-29",
                          "valid_end": "2026-08-29"}
 

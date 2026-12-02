@@ -24,7 +24,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "BET_RECORDS_ROOT", tmp_path / "bets")
     monkeypatch.setattr(paths, "TAG_ROOT", tmp_path / "tags")
     cfg = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
-    cfg["data"]["game"] = str(cfg["data"]["game"])
+    cfg["data"]["game_id"] = str(cfg["data"]["game_id"])
     bet = paths.bet_records_dir("TCG", "22071")
     bet.mkdir(parents=True)
     pl.DataFrame({"currency": ["PHP"] * 3, "bet_date": ["2026-09-21", "2026-09-22", "2026-09-23"],

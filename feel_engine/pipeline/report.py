@@ -221,7 +221,7 @@ def write_build_report(rp, cfg: dict, train_days: list[str], valid_days: list[st
     parts = [
         "# build 報告（建模前資料）",
         "",
-        f"- 商戶 **{cfg['data']['merchant']}**、幣別 **{cfg['data']['currency']}**、遊戲 **{cfg['data']['game']}**",
+        f"- 商戶 **{cfg['data']['agent_code']}**、幣別 **{cfg['data']['currency']}**、遊戲 **{cfg['data']['game_id']}**",
         f"- 訓練期間 美東 **{_span(train_days)}**、驗證期間 **{valid_text}**；決策點依 `session_date`（session 起點的美東日期）歸屬"
         "，跨午夜的 session 整段歸起點那天",
         f"- dataset：`{rel(rp.store.dataset_dir)}/{{日期}}.parquet`（一天一檔、所有 run 共用），本 run {len(days)} 天、"

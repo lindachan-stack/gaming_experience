@@ -70,7 +70,7 @@ def build_metas(store: StorePaths, build_ids: set[str]) -> dict[str, dict]:
 
 
 def current_raw_rows(cfg: dict) -> dict[str, int]:
-    path = bet_records_dir(cfg["data"]["merchant"], cfg["data"]["game"]) / "_manifest.csv"
+    path = bet_records_dir(cfg["data"]["agent_code"], cfg["data"]["game_id"]) / "_manifest.csv"
     if not path.exists():
         return {}
     m = pl.read_csv(path, try_parse_dates=True).filter(pl.col("currency").cast(pl.String) == cfg["data"]["currency"])
@@ -79,7 +79,7 @@ def current_raw_rows(cfg: dict) -> dict[str, int]:
 
 def current_tag_weeks(cfg: dict) -> dict[str, dict]:
     """標籤快取 manifest：apply_week → {rows, max_etl_time}。"""
-    path = tag_dir(cfg["data"]["merchant"], cfg["data"]["currency"], cfg["data"]["game"]) / "_manifest.csv"
+    path = tag_dir(cfg["data"]["agent_code"], cfg["data"]["currency"], cfg["data"]["game_id"]) / "_manifest.csv"
     if not path.exists():
         return {}
     m = pl.read_csv(path, infer_schema=False)

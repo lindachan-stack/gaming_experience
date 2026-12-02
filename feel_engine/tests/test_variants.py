@@ -15,7 +15,7 @@ def test_attach_tags_takes_latest_before_decision_week(tmp_path, monkeypatch):
     folder.mkdir(parents=True)
     pl.DataFrame({"member_account": ["a", "b", "b"], "week_index": [202637, 202636, 202637],
                   "bet_points_tag": ["高", "低", "本週無下注"]}).write_parquet(folder / "apply_week=2026-09-14.parquet")
-    cfg = {"data": {"merchant": "TCG", "currency": "PHP", "game": "22071"}}
+    cfg = {"data": {"agent_code": "TCG", "currency": "PHP", "game_id": "22071"}}
     df = pd.DataFrame({"member_account": ["b", "a", "c"], "week_index": [202638, 202638, 202638], "x": [1, 2, 3]})
     out = variants.attach_tags(df, cfg, ["bet_points_tag"])
     assert out["member_account"].tolist() == ["b", "a", "c"]                  # 列順序不變

@@ -4,9 +4,9 @@
 seed: 42
 
 data:
-  merchant: TCG                      # 商戶
+  agent_code: TCG                    # 商戶（注單、週標籤的 agent_code）
   currency: PHP                      # 幣別（只讀該幣別的注單）
-  game: "22071"                      # 遊戲代號；三者決定快取與輸出的資料夾（feel_engine/paths.py）
+  game_id: "22071"                   # 遊戲代號（注單、週標籤的 game_id）；三者決定快取與輸出的資料夾（feel_engine/paths.py）
   train_start: "2026-09-28"          # 美東；訓練期間第一天
   train_end: "2026-10-11"            # 美東；訓練期間最後一天（含）
   valid_start: "2026-10-12"          # 美東；驗證期間第一天，須晚於 train_end（中間可以空幾天）

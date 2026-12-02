@@ -68,11 +68,14 @@ def load_config(path: Path = CONFIG_PATH) -> dict:
             raise ValueError(f"config.yaml 的 data.{old} 已改為 train_start、train_end（訓練期間）與 valid_start、valid_end（驗證期間）")
     for old in ("bet_records_dir", "tag_dir"):
         if old in d:
-            raise ValueError(f"config.yaml 的 data.{old} 已拿掉：快取資料夾改由 merchant／currency／game 決定（不含日期），見 feel_engine/paths.py")
+            raise ValueError(f"config.yaml 的 data.{old} 已拿掉：快取資料夾改由 agent_code／currency／game_id 決定（不含日期），見 feel_engine/paths.py")
     start, end, v_start, v_end = (date.fromisoformat(str(d[k])) for k in ("train_start", "train_end", "valid_start", "valid_end"))
     if not start <= end < v_start <= v_end:
         raise ValueError(f"須 train_start（{start}）≤ train_end（{end}）< valid_start（{v_start}）≤ valid_end（{v_end}）")
-    for k in ("merchant", "currency", "game"):
+    for old, new in (("merchant", "agent_code"), ("game", "game_id")):
+        if old in d:
+            raise ValueError(f"config.yaml 的 data.{old} 已改名為 data.{new}（與注單、週標籤的欄位名稱相同）")
+    for k in ("agent_code", "currency", "game_id"):
         d[k] = str(d[k])
     return cfg
 
@@ -91,7 +94,7 @@ def train_valid_days(cfg: dict) -> tuple[list[str], list[str]]:
 def store_key(cfg: dict) -> str:
     """{商戶}_{幣別}_{遊戲}：逐日 dataset（output/{key}/dataset/）與各 run 的上層資料夾。"""
     d = cfg["data"]
-    return f"{d['merchant']}_{d['currency']}_{d['game']}"
+    return f"{d['agent_code']}_{d['currency']}_{d['game_id']}"
 
 
 def run_name(cfg: dict) -> str:
@@ -331,7 +334,7 @@ def run_stage1(cfg: dict, first_day: date, last_day: date, store: StorePaths) ->
     """執行第一段：讀 first_day～last_day（美東，連續）所需的日檔，分桶寫入 store 的暫存資料夾，回傳 meta。
     R1、R7 不符時丟 DataCheckError。"""
     t0 = time.time()
-    bet_dir = bet_records_dir(cfg["data"]["merchant"], cfg["data"]["game"])
+    bet_dir = bet_records_dir(cfg["data"]["agent_code"], cfg["data"]["game_id"])
     n_buckets = int(cfg["compute"]["n_buckets"])
     version_map = cfg["modules"]["version_map"]
 
@@ -381,7 +384,7 @@ def run_stage1(cfg: dict, first_day: date, last_day: date, store: StorePaths) ->
     used = sorted({*pre_days, *plan.range_days} & set(files))
     meta = {
         "first_day": str(first_day), "last_day": str(last_day),
-        "merchant": cfg["data"]["merchant"], "currency": cfg["data"]["currency"], "game": cfg["data"]["game"],
+        "agent_code": cfg["data"]["agent_code"], "currency": cfg["data"]["currency"], "game_id": cfg["data"]["game_id"],
         "bet_records_dir": bet_dir.name,
         "n_buckets": n_buckets,
         "cache_start_utc": str(cache_days[0]),

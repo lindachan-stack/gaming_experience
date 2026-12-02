@@ -640,7 +640,7 @@ def run_stage2(cfg: dict, meta: dict, provisional_arm: bool, store: StorePaths, 
     tag_t = time.time()
     ds = pl.read_parquet(store.dataset_parts / "*.parquet", hive_partitioning=False)
     weeks = sorted(ds["week_start"].unique().to_list())
-    tdir = tag_dir(cfg["data"]["merchant"], cfg["data"]["currency"], cfg["data"]["game"])
+    tdir = tag_dir(cfg["data"]["agent_code"], cfg["data"]["currency"], cfg["data"]["game_id"])
     ds = attach_tags(ds, load_tag_rows(tdir, weeks))
     log.info("附加標籤與分群欄位：%.1fs", time.time() - tag_t)
 

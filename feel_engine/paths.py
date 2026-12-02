@@ -33,14 +33,14 @@ OUTPUT_ROOT = PROJECT_ROOT / "output"
 RESULT_ROOT = PROJECT_ROOT / "result"
 
 
-def bet_records_dir(merchant: str, game: str) -> Path:
+def bet_records_dir(agent_code: str, game_id: str) -> Path:
     """注單快取（UTC 日檔）；與 data_loading/bet_records_loader.py 的 cache_dir 同名。"""
-    return BET_RECORDS_ROOT / f"bet_records_{merchant}_{game}_tz+0"
+    return BET_RECORDS_ROOT / f"bet_records_{agent_code}_{game_id}_tz+0"
 
 
-def tag_dir(merchant: str, currency: str, game: str) -> Path:
+def tag_dir(agent_code: str, currency: str, game_id: str) -> Path:
     """週標籤快取（延遲一週、往回取最新）；與 data_loading/tag_loader.py 的 cache_dir 同名。"""
-    return TAG_ROOT / f"dwt_player_game_tag_wi_test_{merchant}_{currency}_{game}_lag1w_asof"
+    return TAG_ROOT / f"dwt_player_game_tag_wi_test_{agent_code}_{currency}_{game_id}_lag1w_asof"
 
 
 @dataclass(frozen=True)

@@ -76,7 +76,7 @@ def test_config_requires_train_period_before_valid_day_and_matching_codes(tmp_pa
         with pytest.raises(ValueError, match="train_end"):
             load(train_start=start, train_end=end, valid_start=vs, valid_end=ve)
     from feel_engine.paths import bet_records_dir, run_paths, tag_dir
-    cfg = load(currency="USD", game="99999")                               # 快取與輸出資料夾由代號決定，不含日期
+    cfg = load(currency="USD", game_id="99999")                            # 快取與輸出資料夾由代號決定，不含日期
     assert run_name(cfg).startswith("TCG_USD_99999/") and run_paths(run_name(cfg)).store.key == "TCG_USD_99999"
     assert bet_records_dir("TCG", "22071").name == "bet_records_TCG_22071_tz+0"
     assert tag_dir("TCG", "PHP", "22071").name == "dwt_player_game_tag_wi_test_TCG_PHP_22071_lag1w_asof"
@@ -84,6 +84,10 @@ def test_config_requires_train_period_before_valid_day_and_matching_codes(tmp_pa
         load(bet_records_dir="bet_records_TCG_22071_20260801_20260926_tz+0")   # 舊設定：資料夾名稱含日期
     with pytest.raises(ValueError, match="tag_dir"):
         load(tag_dir="dwt_player_game_tag_wi_test_TCG_PHP_22071_20260511_20260926_lag1w_asof")
+    with pytest.raises(ValueError, match="agent_code"):
+        load(merchant="TCG")                                               # 舊鍵名：改用資料來源的 agent_code／game_id
+    with pytest.raises(ValueError, match="game_id"):
+        load(game="22071")
     with pytest.raises(ValueError, match="train_start"):
         load(train_date="2026-08-28")                                      # 舊設定
     with pytest.raises(ValueError, match="valid_start"):

@@ -71,7 +71,7 @@ def attach_tags(df: pd.DataFrame, cfg: dict, columns: list[str]) -> pd.DataFrame
     from feel_engine.pipeline.build import NO_RECORD_VALUE
 
     d = cfg["data"]
-    folder = tag_dir(d["merchant"], d["currency"], d["game"])
+    folder = tag_dir(d["agent_code"], d["currency"], d["game_id"])
     parts = []
     for w in sorted(int(x) for x in df["week_index"].unique()):
         start = date.fromisocalendar(w // 100, w % 100, 1)

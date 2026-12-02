@@ -284,7 +284,7 @@ def evaluate_experiment(rp: RunPaths, cfg: dict, split: str, tags: str, title: s
     conf_text = "、".join(f"{k} {int(n_conf[k])}" for k in [*conf_order, *[k for k in n_conf.index if k not in conf_order]]
                          if k in n_conf.index)
     facts = [
-        f"商戶／幣別／遊戲：{pages.esc(rules['merchant'])}／{pages.esc(rules['currency'])}／{pages.esc(rules['game'])}",
+        f"商戶／幣別／遊戲：{pages.esc(rules['agent_code'])}／{pages.esc(rules['currency'])}／{pages.esc(rules['game_id'])}",
         f"訓練期間：美東 {pages.esc(rules['train_start'])}～{pages.esc(rules['train_end'])}（用來長決策樹）",
         f"驗證期間：{pages.esc(pages.period(rules['valid_start'], rules['valid_end']))}（用來算留存率與信心），"
         f"共 {len(df):,} 個決策點",
