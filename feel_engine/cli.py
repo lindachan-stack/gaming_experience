@@ -8,8 +8,9 @@
   python -m feel_engine.cli run                                  # 跑 model.yaml 的 experiments 全部（訓練期間訓練、驗證期間預測）
   python -m feel_engine.cli run --split all --tags lifecycle     # 只跑一組（可逗號分隔，跑所有組合）
   python -m feel_engine.cli run --model-config my.yaml           # 換一份特徵與實驗設定檔
-  python -m feel_engine.cli compare                              # 實驗比較 summary.html（AUC ＋ 信心分數；run、evaluate 結束時也會做）
-  python -m feel_engine.cli evaluate                             # 第 9 節：每個實驗一頁 HTML（決策樹、葉子 × 版本留存率、信心）
+  python -m feel_engine.cli compare                              # 實驗比較 summary.json（AUC ＋ 信心分數；run、evaluate 結束時也會做）
+  python -m feel_engine.cli evaluate                             # 第 9 節：葉子 × 版本留存率、信心、補位（evaluation/）
+只寫資料檔（JSON／parquet）；給人看的頁面與交付檔不在本套件。
 """
 from __future__ import annotations
 
@@ -135,7 +136,7 @@ def _load_train_valid(cfg: dict, with_train: bool = True):
 
 
 def _summary(rp, cfg: dict, model_config) -> None:
-    from feel_engine.html.compare import write_summary
+    from feel_engine.evaluation.compare import write_summary
     from feel_engine.modeling.model import load_model_config
 
     path = write_summary(rp, cfg, load_model_config(model_config))
@@ -149,19 +150,18 @@ def _clean_model_outputs(rp) -> None:
 
     r = rp.result_dir
     targets = [*(r / s for s in ("all", "lifecycle", "value")),          # 舊版的實驗資料夾（report.md、樹圖…）
-               r / "compare", r / "propensity", rp.summary_html, *sorted(r.glob("*_tag_*.html")),
-               rp.output_dir / "model"]
+               r / "compare", r / "propensity", rp.summary_json, rp.output_dir / "model"]
     removed = [t for t in targets if t.exists()]
     for t in removed:
         if t.is_dir():
             shutil.rmtree(t)
         else:
             t.unlink()
-    log.info("已清除舊的實驗結果 %d 處（%s 的 HTML 與舊報告、%s）", len(removed), rel(rp.result_dir), rel(rp.output_dir / "model"))
+    log.info("已清除舊的實驗結果 %d 處（%s 的舊報告、%s）", len(removed), rel(rp.result_dir), rel(rp.output_dir / "model"))
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    """第 8 節：訓練期間訓練決策樹、驗證期間預測，最後更新實驗比較（summary.html）。
+    """第 8 節：訓練期間訓練決策樹、驗證期間預測，最後更新實驗比較（summary.json）。
 
     不給 --split／--tags：跑 model.yaml 的 experiments 全部；有給：跑 split × tags 的所有組合。
     """
@@ -207,12 +207,12 @@ def cmd_run(args: argparse.Namespace) -> int:
                  split, tags, len(res.trees), n.get(TRAINED, 0), n.get("沿用 all", 0), n.get(NOT_MODELED, 0),
                  "—" if res.auc_valid is None else f"{res.auc_valid:.4f}")
     _summary(rp, cfg, args.model_config)
-    log.info("每個實驗的 HTML（決策樹、葉子 × 版本留存率）由 evaluate 產生")
+    log.info("葉子 × 版本留存率與信心由 evaluate 產生")
     return 0
 
 
 def cmd_evaluate(args: argparse.Namespace) -> int:
-    """第 9 節：已跑過決策樹的實驗，每片葉子 × arm 的加權留存率（共同範圍內的雙重穩健估計）與最高留存 arm，每個實驗寫一頁 HTML。"""
+    """第 9 節：已跑過決策樹的實驗，每片葉子 × arm 的加權留存率（共同範圍內的雙重穩健估計）與最高留存 arm，每個實驗寫一份評估結果。"""
     from feel_engine.evaluation.evaluate import StaleOutputError, evaluate_experiments
     from feel_engine.modeling.model import ModelConfigError, load_model_config
 
@@ -237,7 +237,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         log.exception("run 的輸出對不上目前的 dataset，中止")
         return 1
     if paths:
-        log.info("實驗頁面 %d 個 → %s；總覽 %s", len(paths), rel(rp.result_dir), rel(rp.summary_html))
+        log.info("評估結果 %d 個實驗；總覽 %s", len(paths), rel(rp.summary_json))
     log.warning("第 10–11 節（換算體感模組 M1–M7、離線評估）尚未實作")
     return 0 if paths else 1
 
@@ -263,10 +263,10 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--model-config", type=Path, default=MODEL_CONFIG_PATH, help="特徵與實驗設定檔")
     r.add_argument("--clean", action="store_true", help="先清掉舊的實驗結果（只能搭配整份實驗清單）")
     r.set_defaults(func=cmd_run)
-    e = sub.add_parser("evaluate", help="第 9 節：每個實驗一頁 HTML（決策樹、葉子 × 版本留存率、信心；需先 run）")
+    e = sub.add_parser("evaluate", help="第 9 節：葉子 × 版本留存率、信心、補位（每個實驗一份評估結果；需先 run）")
     e.add_argument("--model-config", type=Path, default=MODEL_CONFIG_PATH, help="特徵與實驗設定檔")
     e.set_defaults(func=cmd_evaluate)
-    c = sub.add_parser("compare", help="實驗比較 summary.html：AUC ＋ 信心分數（依 model.yaml 的 experiments 排序；run、evaluate 結束時也會做）")
+    c = sub.add_parser("compare", help="實驗比較 summary.json：AUC ＋ 信心分數（依 model.yaml 的 experiments 排序；run、evaluate 結束時也會做）")
     c.add_argument("--model-config", type=Path, default=MODEL_CONFIG_PATH, help="特徵與實驗設定檔（取實驗順序）")
     c.set_defaults(func=cmd_compare)
 

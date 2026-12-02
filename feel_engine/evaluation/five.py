@@ -26,7 +26,7 @@ import pandas as pd
 from feel_engine.evaluation.leaf_eval import (KEEP_CURRENT, _ci, bootstrap_retention, calibrate_leaf_weights,
                                               common_range, leaf_arm_stats)
 from feel_engine.evaluation.propensity import ARM, LABEL, WEIGHT, Propensity
-from feel_engine.html import pages
+from feel_engine.evaluation.labels import NOT_COMPARABLE, arm_short, display_conf
 from feel_engine.modeling.model import _render_path, fit_encoder, numeric_path
 
 # 候選的結果（其他候選表的最後一欄）
@@ -46,8 +46,8 @@ def recommendations(best: pd.DataFrame) -> dict[str, str]:
     """「合併相近建議」每片葉子建議的版本：高／中／低 → 最高留存 arm；維持現狀_X → X；無法比較不列。"""
     out = {}
     for r in best.to_dict(orient="records"):
-        conf = pages.display_conf(r)
-        if conf == pages.NOT_COMPARABLE:
+        conf = display_conf(r)
+        if conf == NOT_COMPARABLE:
             continue
         out[r["葉子"]] = r["最多版本"] if conf == KEEP_CURRENT else r["最高留存 arm"]
     return out
@@ -176,7 +176,7 @@ def _shortfall_reason(rest: list[dict], max_loss_pp: float, min_share: float, sh
         return f"可比較比例都不到 {min_share:.0%}（最高 {max(c['comparable_share'] for c in rest):.1%}）"
     if all(c["gap_pp"] > max_loss_pp for c in ok):
         m = min(ok, key=lambda c: c["gap_pp"])
-        return f"最小差距 {m['gap_pp']:.1f} pp（{pages.arm_short(m['version']) + '，' if show_version else ''}{m['leaf']}）"
+        return f"最小差距 {m['gap_pp']:.1f} pp（{arm_short(m['version']) + '，' if show_version else ''}{m['leaf']}）"
     return UNPLACED_TAKEN
 
 
@@ -188,7 +188,7 @@ def _unplaced_reason(rest: list[dict], max_loss_pp: float, min_share: float, for
         return _shortfall_reason(rest, max_loss_pp, min_share, show_version)
     if rest and gap_capped and all(c["gap_pp"] > max_loss_pp for c in rest):
         m = min(rest, key=lambda c: c["gap_pp"])
-        return (f"最小差距 {m['gap_pp']:.2f} pp（{pages.arm_short(m['version']) + '，' if show_version else ''}{m['leaf']}）"
+        return (f"最小差距 {m['gap_pp']:.2f} pp（{arm_short(m['version']) + '，' if show_version else ''}{m['leaf']}）"
                 f" > {max_loss_pp:g} pp")
     return UNPLACED_TAKEN if rest else NO_RANGE
 
@@ -445,7 +445,7 @@ def fill_versions(df: pd.DataFrame, feat: pd.DataFrame, feat_pos: np.ndarray, be
             conds, inside = mined
             sub = idx[inside]
             rows_of[id(cand)] = sub
-            res = compare_pair(df.iloc[sub], in_o[inside], ps, le, v, r, f"{leaf}·{pages.arm_short(v_arm)}", seed)
+            res = compare_pair(df.iloc[sub], in_o[inside], ps, le, v, r, f"{leaf}·{arm_short(v_arm)}", seed)
             share = float(w_all[sub].sum() / total_w)
             cand.update(res, conditions=_render_path(enc, conds), rules=numeric_path(enc, conds),
                         decision_points=int(len(sub)), share=share,
@@ -555,39 +555,3 @@ def place_every_version(result: FiveResult, rec: dict[str, str], leaf_rows: dict
 
     result.unplaced = [{"version": v, "tree": t, "reason": why(v, t)}
                        for t, vs in result.need.items() for v in vs if (v, t) not in at]
-
-
-def augment_tree(nodes: list[dict], collapsed: set[int], names: dict[int, str], info: dict[int, dict],
-                 placed: list[dict], colors: dict[str, str]) -> tuple[list[dict], set[int], dict[int, dict]]:
-    """「五個體感」樹圖：被選中的葉子改畫成提問節點（子規則的條件），「是」→ 補位葉子、「否」→ 原葉子其餘部分；
-    子規則就是整片葉子時，直接把那片葉子改標補位。同一片葉子補多個版本（after）時，後補的子規則接在「其餘」上。
-    names（節點 → 葉子名稱）、info、collapsed 同 pages.tree_svg 的輸入；不改動傳入的物件。
-    新增的葉子用 stat 顯示驗證期間筆數（原樹節點的筆數是訓練期間）。"""
-    by_id = {n["id"]: dict(n) for n in nodes}
-    collapsed, info = set(collapsed), dict(info)
-    node_of = {leaf: i for i, leaf in names.items()}
-    next_id = max(by_id) + 1
-    rest_of: dict[str, int] = {}                  # 葉子 → 目前的「其餘」節點
-    for p in sorted(placed, key=lambda p: len(p.get("after") or ())):
-        k = rest_of.get(p["leaf"], node_of[p["leaf"]])
-        short = pages.short_leaf(p["leaf"])
-        fill = {"name": f"{short} {pages.FILL}", "best": pages.arm_short(p["version"]), "color": colors.get(p["version"]),
-                "conf": pages.FILL, "retention": p["retention_v"],
-                "detail": f"比 {pages.arm_short(p['base_version'])} {'低' if p['gap_pp'] >= 0 else '高'} "
-                          f"{abs(p['gap_pp']):.1f} pp" + ("，超過門檻" if p.get("outside") else "")}
-        conds = p["conditions"]
-        if not conds:
-            info[k] = fill
-            continue
-        text = [conds[0], f"且 {' 且 '.join(conds[1:])}？"] if len(conds) > 1 else [f"{pages.FILL}條件", f"{conds[0]}？"]
-        yes, no = next_id, next_id + 1
-        next_id += 2
-        by_id[k].update(left=yes, right=no, text=text, left_label="是", right_label="否")
-        collapsed.discard(k)
-        rest = p["leaf_decision_points"] - p["decision_points"]
-        by_id[yes] = {"id": yes, "left": -1, "right": -1, "leaf": p["leaf"], "stat": f"驗證 {p['decision_points']:,} 筆"}
-        by_id[no] = {"id": no, "left": -1, "right": -1, "leaf": p["leaf"], "stat": f"驗證 {rest:,} 筆"}
-        info[yes] = fill
-        info[no] = {**info.pop(k), "name": f"{short} 其餘"}
-        rest_of[p["leaf"]] = no
-    return list(by_id.values()), collapsed, info

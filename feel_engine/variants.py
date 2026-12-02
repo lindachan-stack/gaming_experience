@@ -1,20 +1,19 @@
 # -*- coding: utf-8 -*-
 """
-實驗的變體：改補位規則或加標籤後，另外產生一頁 HTML 與正式實驗並排比較
-（不在 model.yaml 清單、不進 summary.html、不覆蓋正式結果；在專案根目錄執行）：
+實驗的變體：改補位規則或加標籤後另外訓練與評估，與正式實驗比較
+（不在 model.yaml 清單、不進 summary.json、不覆蓋正式結果；在專案根目錄執行）：
 
-  python -m feel_engine.variants new                       # → result/{run}/lifecycle_tag_none_new.html
-  python -m feel_engine.variants alltags                   # → result/{run}/all_tag_alltags.html
+  python -m feel_engine.variants new                       # → output/{run}/variants/lifecycle_tag_none_new/
+  python -m feel_engine.variants alltags                   # → output/{run}/variants/all_tag_alltags/
   python -m feel_engine.variants alltags --config my.yaml  # 換訓練期間／驗證期間（run 依 config 的 data）
 
 流程與正式實驗相同（讀逐日 dataset、套用 config.yaml 的 regroup → fit_split → 第 9 節評估），變體只改：
   extra_tags    ：標籤表的其他類別欄位，依 build 同樣的規則加進 dataset（決策週之前最新一筆週標籤；沒有紀錄 → 無紀錄）
   tag_set       ：這個變體的 TAG_ 組合（X = 快層 ＋ tag_set）；傾向分數仍用 model.yaml 的標籤，與正式實驗相同
   five_feelings ：覆蓋 config.yaml 的 five_feelings
-頁首：與 compare 列出的正式實驗在同一批決策點上比較 AUC（玩家層級 bootstrap 95% 區間，同 summary.html）。
-輸出：output/{run}/variants/{頁名}/（tree_rules.json、valid_predictions.parquet、leaf_confidence.json、five_feelings.json）、
-      result/{run}/{頁名}.html；頁名 = {split}_tag_{tags}[_{suffix}]（paths.VariantPaths）。
-注意：run --clean 會清掉 result/{run}/*_tag_*.html（含變體頁）；重跑本指令即可產生。
+對照：與 compare 列出的正式實驗在同一批決策點上比較 AUC（玩家層級 bootstrap 95% 區間，同 summary.json），存進評估結果。
+輸出：output/{run}/variants/{名稱}/（tree_rules.json、valid_predictions.parquet、leaf_confidence.json、five_feelings.json、
+      evaluation/）；名稱 = {split}_tag_{tags}[_{suffix}]（paths.VariantPaths）。
 """
 from __future__ import annotations
 
@@ -88,12 +87,13 @@ def attach_tags(df: pd.DataFrame, cfg: dict, columns: list[str]) -> pd.DataFrame
 
 
 def compare_official(rp: RunPaths, cfg: dict, pred: pd.DataFrame, others: list[tuple[str, str]],
-                     order: list[tuple[str, str]]) -> list[str]:
-    """與正式實驗在同一批決策點（兩邊都有預測）上比較 AUC：玩家層級 Poisson(1) bootstrap 的 95% 區間（同 summary.html）。"""
-    from feel_engine.html.compare import KEY, PLAYER, bucket_auc, exp_label, verdict
+                     order: list[tuple[str, str]]) -> list[dict]:
+    """與正式實驗在同一批決策點（兩邊都有預測）上比較 AUC：玩家層級 Poisson(1) bootstrap 的 95% 區間（同 summary.json）。
+    每個對照一筆 {split, tags, label, n_common, mismatch, auc_official, auc_variant, diff, lo, hi, verdict}。"""
+    from feel_engine.evaluation.compare import KEY, PLAYER, bucket_auc, exp_label, verdict
 
     mine = pred.set_index(KEY)
-    lines = []
+    out = []
     for key in others:
         path = rp.model_predictions(*key)
         if not path.exists():
@@ -112,10 +112,10 @@ def compare_official(rp: RunPaths, cfg: dict, pred: pd.DataFrame, others: list[t
         lo, hi = np.nanpercentile(diff[1:], [2.5, 97.5])
         label = (f"實驗 {order.index(key) + 1}：" if key in order else "") + exp_label(key)
         mismatch = int((a["y"].to_numpy() != b["y"].to_numpy()).sum())
-        lines.append(f'對照 <a href="{rp.experiment_html(*key).name}">{label}</a>（同一批 {len(common):,} 個決策點'
-                     + (f"，其中 {mismatch:,} 筆 Y 不同、以本頁為準" if mismatch else "")
-                     + f"）：AUC {auc_o[0]:.4f} → 本頁 {auc_v[0]:.4f}，差 {diff[0]:+.4f} [{lo:+.4f}, {hi:+.4f}]（{verdict(lo, hi)}）")
-    return lines
+        out.append({"split": key[0], "tags": key[1], "label": label, "n_common": int(len(common)), "mismatch": mismatch,
+                    "auc_official": float(auc_o[0]), "auc_variant": float(auc_v[0]), "diff": float(diff[0]),
+                    "lo": float(lo), "hi": float(hi), "verdict": verdict(lo, hi)})
+    return out
 
 
 def run_variant(name: str, config=CONFIG_PATH, model_config=MODEL_CONFIG_PATH) -> int:
@@ -147,18 +147,19 @@ def run_variant(name: str, config=CONFIG_PATH, model_config=MODEL_CONFIG_PATH) -
     vcfg = copy.deepcopy(cfg)
     vcfg["five_feelings"] = {**(cfg.get("five_feelings") or {}), **spec.get("five_feelings", {})}
     order = [(e["split"], e["tags"]) for e in mcfg["experiments"]]
-    facts = (f"變更：{spec['changes']}", f"驗證期間加權 AUC（全部決策點）：{res.auc_valid:.4f}",
-             *compare_official(rp, cfg, res.predictions, spec.get("compare", [(split, tags)]), order))
-    for line in facts[2:]:
-        log.info("%s", line)
-    V, ps, base, colors = prepare_evaluation(valid, vcfg, mcfg)
-    path = evaluate_experiment(vp, vcfg, split, tags, spec["title"], V, ps, base, colors, facts)
-    log.info("變體 %s → %s", name, rel(path))
+    variant = {"changes": spec["changes"], "auc_valid": float(res.auc_valid),
+               "comparisons": compare_official(rp, cfg, res.predictions, spec.get("compare", [(split, tags)]), order)}
+    for c in variant["comparisons"]:
+        log.info("對照 %s（同一批 %s 個決策點）：AUC %.4f → 變體 %.4f，差 %+.4f [%+.4f, %+.4f]（%s）", c["label"],
+                 f"{c['n_common']:,}", c["auc_official"], c["auc_variant"], c["diff"], c["lo"], c["hi"], c["verdict"])
+    V, ps, base = prepare_evaluation(valid, vcfg, mcfg)
+    path = evaluate_experiment(vp, vcfg, split, tags, spec["title"], V, ps, base, variant)
+    log.info("變體 %s → %s（頁面：python -m report.cli pages）", name, rel(path))
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="feel_engine.variants", description="實驗的變體：另外產生一頁 HTML，不進 summary.html")
+    parser = argparse.ArgumentParser(prog="feel_engine.variants", description="實驗的變體：另外訓練與評估，不進 summary.json")
     parser.add_argument("variant", choices=sorted(VARIANTS))
     parser.add_argument("--config", default=CONFIG_PATH)
     parser.add_argument("--model-config", default=MODEL_CONFIG_PATH)

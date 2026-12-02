@@ -24,7 +24,7 @@ def test_attach_tags_takes_latest_before_decision_week(tmp_path, monkeypatch):
 
 def test_variant_paths_without_suffix():
     vp = paths.VariantPaths("TCG_PHP_22071/train_a_valid_b", variant="")
-    assert vp.experiment_html("all", "alltags").name == "all_tag_alltags.html"
+    assert vp.stem("all", "alltags") == "all_tag_alltags"
     assert vp.model_dir("all", "alltags").name == "all_tag_alltags"
     assert all(v["suffix"] or v["tags"] not in ("none", "lifecycle", "value", "lifecycle_value")
                for v in variants.VARIANTS.values())                           # 沒有後綴的變體不會與正式實驗撞名

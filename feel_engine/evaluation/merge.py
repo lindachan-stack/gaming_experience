@@ -11,8 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from feel_engine.evaluation.leaf_eval import KEEP_CURRENT
-from feel_engine.html import pages
+from feel_engine.evaluation.labels import KEEP_CURRENT, NOT_COMPARABLE, display_conf
 
 
 # ---------------------------------------------------------------------------
@@ -125,7 +124,7 @@ def recommended_version(row: dict | None) -> str | None:
     """葉子建議的版本：高／中／低 → 最高留存版本；維持現狀_X → X（可和建議 X 的葉子合併）；無法比較 → None。"""
     if row is None:
         return None
-    conf = pages.display_conf(row)
-    if conf == pages.NOT_COMPARABLE:
+    conf = display_conf(row)
+    if conf == NOT_COMPARABLE:
         return None
     return row.get("最多版本") if conf == KEEP_CURRENT else row["最高留存 arm"]

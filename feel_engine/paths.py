@@ -10,10 +10,10 @@
   output/{key}/dataset/builds/{build_id}.json 一次 build 讀了哪些日檔、R1–R7 檢查結果（資料檢查報告用）
   output/{key}/_build_tmp/                    build 中的暫存（分桶、讀取範圍起點前最後一個付費手）；build 結束即刪
   {run} = {key}/train_{起}-{迄}_valid_{起}[-{迄}]（例：TCG_PHP_22071/train_20260831-20260913_valid_20260921-20260927）
-  output/{run}/model/              各實驗的樹結構（tree_rules.json）與驗證期間預測，供 evaluate、compare 讀取
+  output/{run}/model/              各實驗的樹結構（tree_rules.json）、驗證期間預測、evaluate 的信心、補位與評估結果（evaluation/）
+  output/{run}/summary.json        實驗比較：AUC ＋ 信心分數（run、evaluate、compare 更新）
   output/{run}/state_debug/        build 時隨機 5 位玩家的完整逐手狀態
   result/{run}/build/              build 報告
-  result/{run}/                    實驗結果：summary.html（AUC ＋ 信心）、{split}_tag_{tags}.html（每個實驗一頁）
 """
 from __future__ import annotations
 
@@ -132,38 +132,39 @@ class RunPaths:
         return self.model_dir(split, tags) / "valid_predictions.parquet"
 
     def leaf_confidence(self, split: str, tags: str) -> Path:
-        """evaluate 寫入：每片葉子的信心（原始、合併後）與合併對照，供 summary.html 算信心分數。"""
+        """evaluate 寫入：每片葉子的信心（原始、合併後）與合併對照，供 summary.json 算信心分數。"""
         return self.model_dir(split, tags) / "leaf_confidence.json"
 
     def five_feelings(self, split: str, tags: str, mode: str = "") -> Path:
         """evaluate 寫入：五個體感補位選中的子規則與放不進去的版本（SPEC 9.4）；mode = "2" → 五個體感2 的 five_feelings_2.json。"""
         return self.model_dir(split, tags) / f"five_feelings{'_' + mode if mode else ''}.json"
 
-    # result/{run}/：給人看的實驗結果
-    def experiment_html(self, split: str, tags: str) -> Path:
-        return self.result_dir / f"{split}_tag_{tags}.html"
+    def evaluation_dir(self, split: str, tags: str) -> Path:
+        """evaluate 寫入：三種葉子的統計、合併節點與補位（evaluation/bundle.py），頁面程式讀取用。"""
+        return self.model_dir(split, tags) / "evaluation"
+
+    def stem(self, split: str, tags: str) -> str:
+        """實驗的名稱 {split}_tag_{tags}（頁面檔名用）。"""
+        return f"{split}_tag_{tags}"
 
     @property
-    def summary_html(self) -> Path:
-        return self.result_dir / "summary.html"
+    def summary_json(self) -> Path:
+        return self.output_dir / "summary.json"
 
 
 @dataclass(frozen=True)
 class VariantPaths(RunPaths):
-    """實驗的變體（feel_engine/variants.py；不在 model.yaml 清單、不進 summary.html）：
-    output/{run}/variants/{split}_tag_{tags}[_{variant}]/（程式讀取用）、result/{run}/{split}_tag_{tags}[_{variant}].html；
-    variant 為空時不加後綴（tags 不是正式的 tags 名稱時用，不會與正式實驗撞名）。"""
+    """實驗的變體（feel_engine/variants.py；不在 model.yaml 清單、不進 summary.json）：
+    output/{run}/variants/{split}_tag_{tags}[_{variant}]/；variant 為空時不加後綴
+    （tags 不是正式的 tags 名稱時用，不會與正式實驗撞名）。"""
 
     variant: str = ""
 
-    def _stem(self, split: str, tags: str) -> str:
+    def stem(self, split: str, tags: str) -> str:
         return f"{split}_tag_{tags}" + (f"_{self.variant}" if self.variant else "")
 
     def model_dir(self, split: str, tags: str) -> Path:
-        return self.output_dir / "variants" / self._stem(split, tags)
-
-    def experiment_html(self, split: str, tags: str) -> Path:
-        return self.result_dir / f"{self._stem(split, tags)}.html"
+        return self.output_dir / "variants" / self.stem(split, tags)
 
 
 def run_paths(name: str) -> RunPaths:

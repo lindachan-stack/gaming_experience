@@ -7,7 +7,7 @@ import pytest
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-from feel_engine.html.compare import bucket_auc, compare_auc, verdict
+from feel_engine.evaluation.compare import bucket_auc, compare_auc, verdict
 
 
 def test_bucket_auc_matches_sklearn_with_ties_and_weights():
@@ -57,7 +57,7 @@ def test_compare_uses_common_rows_and_identical_models_have_zero_diff():
 
 
 def test_load_predictions_follows_experiment_order(tmp_path):
-    from feel_engine.html.compare import load_predictions
+    from feel_engine.evaluation.compare import load_predictions
     from feel_engine.paths import RunPaths
 
     class Fake(RunPaths):
@@ -76,7 +76,7 @@ def test_load_predictions_follows_experiment_order(tmp_path):
 
 
 def test_confidence_summary_scores_high_full_and_medium_half():
-    from feel_engine.html.compare import confidence_summary
+    from feel_engine.evaluation.compare import confidence_summary
 
     rows = pd.DataFrame({"葉子": ["t/L1", "t/L2", "t/L3", "t/L4"], "w": [1.0, 1.0, 1.0, 1.0]})
     conf = {"orig": {"t/L1": "高", "t/L2": "中", "t/L3": "低"},          # L4 沒有信心 → 當無法比較
@@ -88,7 +88,7 @@ def test_confidence_summary_scores_high_full_and_medium_half():
 
 
 def test_keep_current_leaves_are_left_out_of_the_score():
-    from feel_engine.html.compare import confidence_summary
+    from feel_engine.evaluation.compare import confidence_summary
 
     rows = pd.DataFrame({"葉子": ["t/L1", "t/L2"], "w": [1.0, 3.0]})
     conf = {"orig": {"t/L1": "高", "t/L2": "維持現狀"}, "merged": {"t/L1": "高", "t/L2": "維持現狀"},

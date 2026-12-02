@@ -7,8 +7,9 @@
 #   MODEL_CONFIG=feel_engine/config/my_model.yaml bash run_experiments.sh   # 換一份特徵與實驗設定檔
 #
 # 換訓練期間／驗證期間：改 config.yaml 的 data 再加 --build；不同期間的結果寫到不同資料夾。
-# 結果：result/<run>/summary.html（實驗比較）、result/<run>/<split>_tag_<tags>.html（每個實驗一頁）。
-# 注意：不同設定檔的結果會寫到同一個 split／tag 位置（後跑的覆蓋先跑的）；--clean 也會清掉變體頁。
+# 資料檔：output/<run>/summary.json（實驗比較）、output/<run>/model/<split>/tag_<tags>/（每個實驗的樹、預測、評估結果）。
+# 有本機的 report/ 時最後產生頁面：result/<run>/summary.html、result/<run>/<split>_tag_<tags>.html。
+# 注意：不同設定檔的結果會寫到同一個 split／tag 位置（後跑的覆蓋先跑的）。
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -21,6 +22,11 @@ if [[ "${1:-}" == "--build" ]]; then
   "$PY" -m feel_engine.cli build --provisional-arm
 fi
 
-"$PY" -m feel_engine.cli run --model-config "$MODEL_CONFIG" --clean   # 先清掉舊結果；訓練 → 驗證期間預測 → summary.html
-"$PY" -m feel_engine.cli evaluate --model-config "$MODEL_CONFIG"     # 第 9 節：每個實驗一頁 HTML
-echo "完成：用瀏覽器打開 result/<run>/summary.html（點實驗名稱看每個實驗）"
+"$PY" -m feel_engine.cli run --model-config "$MODEL_CONFIG" --clean   # 先清掉舊結果；訓練 → 驗證期間預測 → summary.json
+"$PY" -m feel_engine.cli evaluate --model-config "$MODEL_CONFIG"     # 第 9 節：每個實驗一份評估結果
+if [[ -d report ]]; then
+  "$PY" -m report.cli pages                                          # 本機的頁面程式（不在 repo）
+  echo "完成：用瀏覽器打開 result/<run>/summary.html（點實驗名稱看每個實驗）"
+else
+  echo "完成：結果在 output/<run>/（summary.json、model/）"
+fi
