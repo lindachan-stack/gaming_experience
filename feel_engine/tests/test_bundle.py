@@ -25,7 +25,7 @@ def test_bundle_round_trip_keeps_tables_nodes_and_five_result(tmp_path):
                      placed=[{"version": "a_1", "leaf": "t/L1", "gap_pp": np.float64(1.25), "gap_ci": (0.5, 2.0),
                               "decision_points": np.int64(40), "after": ("a_2",), "balanced": np.bool_(True)}],
                      need={"t": ["a_1"]}, no_spin_loss=True, rule_gain_pp={"t": 0.3})
-    folder = write_bundle(tmp_path / "evaluation", info={"title": "實驗 1", "arms": ["a_0", "a_1"], "variant": None},
+    folder = write_bundle(tmp_path / "evaluation", info={"title": "實驗 1", "arms": ["a_0", "a_1"]},
                           tables={v: (best, stats, cis) for v in VIEWS},
                           merged={"t": ({0}, {0: "t/L1–L2"})}, simple={"t": (set(), {1: "t/L1", 2: "t/L2"})},
                           fives=[("five", "五個體感1", {"max_loss_pp": 2.0}, res)]).parent
@@ -42,7 +42,7 @@ def test_bundle_round_trip_keeps_tables_nodes_and_five_result(tmp_path):
     assert isinstance(got, FiveResult) and got.no_spin_loss and got.need == {"t": ["a_1"]} and got.rule_gain_pp == {"t": 0.3}
     p = got.placed[0]
     assert p["gap_pp"] == 1.25 and list(p["gap_ci"]) == [0.5, 2.0] and p["decision_points"] == 40 and p["balanced"] is True
-    assert b["title"] == "實驗 1" and b["variant"] is None and not math.isnan(b["tables"]["orig"][0]["加權留存率"][0])
+    assert b["title"] == "實驗 1" and not math.isnan(b["tables"]["orig"][0]["加權留存率"][0])
 
 
 def test_algorithm_package_does_not_import_page_or_report_code():

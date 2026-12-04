@@ -3,7 +3,7 @@
 evaluate 的評估結果（給頁面程式讀取；演算法不寫 HTML）：{model_dir}/evaluation/
 
   evaluation.json        標題、實驗、驗證期間決策點數、版本、評估設定（leaf_eval）、每棵樹兩次合併的節點、
-                         補位（每個分頁的設定與 FiveResult 全部欄位）、變體的比較資料
+                         補位（每個分頁的設定與 FiveResult 全部欄位）
   {view}_best.parquet    三種葉子（orig = 原始、merged = 合併無法比較、simple = 合併相近建議）的 best_arms
   {view}_stats.parquet   葉子 × arm 統計
   {view}_cis.parquet     葉子 × arm 加權留存率的 95% 區間（葉子, arm, lo, hi）
@@ -44,7 +44,7 @@ def _nodes(nodes: dict) -> dict[str, str]:
 def write_bundle(folder: Path, *, info: dict, tables: dict[str, tuple[pd.DataFrame, pd.DataFrame, dict]],
                  merged: dict[str, tuple[set[int], dict[int, str]]], simple: dict[str, tuple[set[int], dict[int, str]]],
                  fives: list[tuple[str, str, dict, FiveResult]]) -> Path:
-    """info：title、split、tags、n_decision_points、arms、le、five_settings、variant；tables：VIEWS → (best, stats, cis)；
+    """info：title、split、tags、n_decision_points、arms、le、five_settings；tables：VIEWS → (best, stats, cis)；
     merged／simple：樹 → (合併後當成葉子的節點, 節點 → 葉子名稱)；fives：[(分頁鍵, 分頁名稱, 補位設定, 補位結果)]。"""
     folder.mkdir(parents=True, exist_ok=True)
     for view, (best, stats, cis) in tables.items():

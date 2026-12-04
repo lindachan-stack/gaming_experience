@@ -77,7 +77,7 @@ leaf_eval:                           # SPEC 9.1、9.2
   similar_merge_over_leaves: 8       # 合併相同建議後仍超過此片數的樹，才再併建議不同、但都不是高信心的相鄰葉子
   bootstrap_reps: 300
 
-five_feelings:                       # 五個體感補位（SPEC 9.4）；變體的設定在 feel_engine/variants.py
+five_feelings:                       # 五個體感補位（SPEC 9.4）
   enabled: true                      # false → 不補位、實驗頁沒有五個體感分頁
   max_loss_pp: 2.0                   # 補位版本比原建議低不超過此值（加權留存率點估計，百分點）
   min_comparable_share: 0.5          # 子規則內可比區至少佔此比例
@@ -89,6 +89,6 @@ five_feelings:                       # 五個體感補位（SPEC 9.4）；變體
   sub_rule_depth: 2                  # 子規則最多幾個條件
   no_spin_loss: true                 # true：補位不能讓任何一群玩家（每棵樹）的預估局數下降：
                                      #   該樹補位的留存損失合計 ≤ 該樹建議規則的預估留存提升（因此全部玩家也不會下降）
-five_feelings_2:                     # 「五個體感2」分頁 = five_feelings 再覆蓋這些值（變體頁不產生）
+five_feelings_2:                     # 「五個體感2」分頁 = five_feelings 再覆蓋這些值
   every_version_per_tree: true
   force_coverage: true               # 只放寬可比區佔比；比原建議低超過 max_loss_pp 的位置仍不用

@@ -152,21 +152,6 @@ class RunPaths:
         return self.output_dir / "summary.json"
 
 
-@dataclass(frozen=True)
-class VariantPaths(RunPaths):
-    """實驗的變體（feel_engine/variants.py；不在 model.yaml 清單、不進 summary.json）：
-    output/{run}/variants/{split}_tag_{tags}[_{variant}]/；variant 為空時不加後綴
-    （tags 不是正式的 tags 名稱時用，不會與正式實驗撞名）。"""
-
-    variant: str = ""
-
-    def stem(self, split: str, tags: str) -> str:
-        return f"{split}_tag_{tags}" + (f"_{self.variant}" if self.variant else "")
-
-    def model_dir(self, split: str, tags: str) -> Path:
-        return self.output_dir / "variants" / self.stem(split, tags)
-
-
 def run_paths(name: str) -> RunPaths:
     return RunPaths(str(name))
 

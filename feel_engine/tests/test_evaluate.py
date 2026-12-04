@@ -324,7 +324,7 @@ def test_stale_reason_flags_rebuilt_dataset_and_changed_model_config():
     assert "model.yaml" in stale_reason(rules, {**mcfg, "missing": {"fill": 0, "add_isna": False}}, "x", "abc")
     old = {k: v for k, v in rules.items() if k != "dataset_signature"}
     assert stale_reason(old, mcfg, "x", "xyz") is None                                      # 舊版輸出沒記簽章：不擋
-    assert stale_reason(rules, mcfg, "x", None) is None                                     # 沒給簽章（變體）：不比
+    assert stale_reason(rules, mcfg, "x", None) is None                                     # 呼叫端沒給簽章：不比
 
 
 def test_stale_reason_flags_a_changed_regroup():

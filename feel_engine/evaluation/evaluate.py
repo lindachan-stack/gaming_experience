@@ -10,7 +10,7 @@
 
 暫代模式（version_map 未填）：arm = game_version；不換算 M1–M7（第 10 節）。
 輸出：output/.../leaf_confidence.json（每片葉子的信心）、five_feelings.json／five_feelings_2.json（補位結果；
-      five_feelings.enabled 時，正式實驗兩種「五個體感1」「五個體感2」，變體一種）、
+      five_feelings.enabled 時，每個實驗都做「五個體感1」「五個體感2」兩種）、
       evaluation/（三種葉子的統計、合併節點與補位，bundle.py）；最後重做 summary.json（AUC ＋ 信心分數）。
 """
 from __future__ import annotations
@@ -48,7 +48,7 @@ def stale_reason(rules: dict, mcfg: dict, tags: str, dataset_signature: str | No
     """tree_rules.json（run 當時）與現在不一致的原因；一致 → None。
 
     dataset：run 記下的簽章（store.dataset_signature）與現在不同 = run 之後有日子重建過，樹與預測是舊 dataset 的。
-             舊版輸出沒記簽章、或呼叫端沒給（變體：剛跑完就評估）→ 不比，改由 unmatched_predictions 逐筆把關。
+             舊版輸出沒記簽章、或呼叫端沒給 → 不比，改由 unmatched_predictions 逐筆把關。
     regroup：config.yaml 的類別合併與 run 時不同（群名、TAG_ 類別對不上）；沒記的輸出 = 沒合併。
     model.yaml：這個實驗的 X 欄位、缺值填補或 one-hot 類別與 run 時不同（傾向分數的共變數取自現在的 model.yaml）。
     """
@@ -134,7 +134,7 @@ def evaluate_experiments(rp: RunPaths, cfg: dict, mcfg: dict, valid: pd.DataFram
     paths = []
     for split, tags in present:
         title = f"實驗 {experiments.index((split, tags)) + 1}：{split}／{_tag_label(tags)}"
-        paths.append(evaluate_experiment(rp, cfg, split, tags, title, V, ps, base, two_five_tabs=True))
+        paths.append(evaluate_experiment(rp, cfg, split, tags, title, V, ps, base))
     from feel_engine.evaluation.compare import write_summary      # 信心更新後重做 summary.json（AUC ＋ 信心分數）
 
     write_summary(rp, cfg, mcfg)
@@ -142,11 +142,10 @@ def evaluate_experiments(rp: RunPaths, cfg: dict, mcfg: dict, valid: pd.DataFram
 
 
 def evaluate_experiment(rp: RunPaths, cfg: dict, split: str, tags: str, title: str, V: pd.DataFrame, ps: Propensity,
-                        base: pd.DataFrame, variant: dict | None = None, two_five_tabs: bool = False) -> Path:
+                        base: pd.DataFrame) -> Path:
     """一個實驗（rp.model_predictions、rp.tree_rules 已存在）：9.1–9.2、合併、五個體感；寫 leaf_confidence.json、
     five_feelings.json 與評估結果（rp.evaluation_dir），回傳評估結果的資料夾。V、ps、base 來自 prepare_evaluation；
-    variant：變體的變更說明與對照正式實驗的 AUC（variants.py，存進評估結果）；two_five_tabs（正式實驗）且 config 有
-    five_feelings_2 → 兩種補位「五個體感1」「五個體感2」（後者另寫 five_feelings_2.json），否則一種「五個體感」。"""
+    config 有 five_feelings_2 → 兩種補位「五個體感1」「五個體感2」（後者另寫 five_feelings_2.json），否則一種「五個體感」。"""
     le, seed = cfg["leaf_eval"], int(cfg["seed"])
     ff = cfg.get("five_feelings") or {}
     five_on, max_loss = bool(ff.get("enabled", False)), float(ff.get("max_loss_pp", 2.0))
@@ -197,7 +196,7 @@ def evaluate_experiment(rp: RunPaths, cfg: dict, split: str, tags: str, title: s
     modes = []                                # （分頁鍵, 分頁名稱, 補位設定, 補位結果檔後綴）
     if five_on:
         ff2 = cfg.get("five_feelings_2")
-        modes = ([("five", "五個體感1", ff, ""), ("five2", "五個體感2", {**ff, **ff2}, "2")] if two_five_tabs and ff2
+        modes = ([("five", "五個體感1", ff, ""), ("five2", "五個體感2", {**ff, **ff2}, "2")] if ff2
                  else [("five", "五個體感", ff, "")])
     fives: dict[str, tuple[str, dict, FiveResult]] = {}
     for key, label, f, suffix in modes:       # SPEC 9.4：以「合併相近建議」為準補位
@@ -216,7 +215,7 @@ def evaluate_experiment(rp: RunPaths, cfg: dict, split: str, tags: str, title: s
     folder = rp.evaluation_dir(split, tags)
     write_bundle(folder, info={"title": title, "split": split, "tags": tags, "n_decision_points": len(df),
                                "arms": list(ps.arms), "le": le,
-                               "five_settings": {"min_share": min_share, "max_loss": max_loss}, "variant": variant},
+                               "five_settings": {"min_share": min_share, "max_loss": max_loss}},
                  tables={"orig": (best_o, stats_o, cis_o), "merged": (best_m, stats_m, cis_m),
                          "simple": (best_s, stats_s, cis_s)},
                  merged={name: (merge[name][0], merge[name][2]) for name in rules["trees"]}, simple=simple,

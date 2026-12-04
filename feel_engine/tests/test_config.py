@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""設定與路徑：訓練日／驗證日、快取與輸出資料夾、變體路徑（合成資料）。"""
+"""設定與路徑：訓練日／驗證日、快取與輸出資料夾（合成資料）。"""
 from __future__ import annotations
 
 import pytest
@@ -51,12 +51,8 @@ def test_config_requires_train_period_before_valid_day_and_matching_codes(tmp_pa
         load(valid_date="2026-08-29")
 
 
-def test_variant_paths_keep_official_results_apart():
+def test_experiment_paths_stem_and_evaluation_dir():
     rp = paths.run_paths("TCG_PHP_22071/train_a_valid_b")
-    vp = paths.VariantPaths(rp.name, variant="new")
-    assert vp.stem("lifecycle", "none") == "lifecycle_tag_none_new"
-    assert vp.model_predictions("lifecycle", "none").parent == rp.output_dir / "variants" / "lifecycle_tag_none_new"
-    assert vp.five_feelings("lifecycle", "none").parent.parent.name == "variants" and vp.store == rp.store
-    assert vp.evaluation_dir("lifecycle", "none") == rp.output_dir / "variants" / "lifecycle_tag_none_new" / "evaluation"
-    assert rp.stem("lifecycle", "none") == "lifecycle_tag_none"                       # 正式實驗不受影響
+    assert rp.stem("lifecycle", "none") == "lifecycle_tag_none"
+    assert rp.five_feelings("lifecycle", "none", "2") == rp.model_dir("lifecycle", "none") / "five_feelings_2.json"
     assert rp.evaluation_dir("lifecycle", "none") == rp.model_dir("lifecycle", "none") / "evaluation"
