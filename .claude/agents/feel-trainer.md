@@ -24,17 +24,7 @@ data_loading/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；
 → 實驗比較（AUC ＋ 信心分數）→ output/{run}/summary.json（run、evaluate 結束自動更新）
 ```
 
-feel_engine 只寫資料檔；頁面（summary.html、每個實驗一頁）與交付檔由本機的 `report/` 產生（不在 repo，見 `report/README.md`），feel_engine 不得 import report。
-
-| 指令（專案根目錄） | 用途 |
-|---|---|
-| `python -m feel_engine.cli build --provisional-arm` | 建本 run 缺的或過期的日子；`--rebuild` 全部重建 |
-| `python -m feel_engine.cli run` | 跑 `model.yaml` 的 experiments 全部＋更新 summary.json；`--split X --tags Y` 只跑一組 |
-| `python -m feel_engine.cli evaluate` | 第 9 節：每個實驗一份評估結果（葉子 × 版本留存率、信心、五個體感補位） |
-| `python -m feel_engine.cli compare` | 只重做 summary.json |
-| `bash run_experiments.sh`（`--build` 先 build） | `run --clean` → `evaluate`（有 report/ 時再產生頁面）；`MODEL_CONFIG=… bash run_experiments.sh` 換特徵與實驗設定 |
-| `python -m feel_engine.variants new｜alltags` | 實驗的變體（另存 `output/{run}/variants/`，不進 summary.json） |
-| `python -m pytest -q feel_engine/tests` | 單元測試 |
+feel_engine 只寫資料檔；頁面與交付檔由本機的 `report/` 產生（不在 repo，見 `report/README.md`），feel_engine 不得 import report。指令與參數見 `README.md`（在專案根目錄執行）。
 
 - 環境：conda `py311`（polars、scikit-learn、pandas 2.3）可跑全部。`player_label`（使用者開 notebook 用）是 pandas 3.0、沒有 scikit-learn：字串欄是 Arrow 型別，pandas 物件不能直接丟給 `pl.Series()`，要從 polars 端取值。
 - `feel_engine` 只讀快取，不新增連 DB 的程式。`output/`、`result/` 可重跑產生，但不在 git 裡，覆寫前先確認。
@@ -42,23 +32,12 @@ feel_engine 只寫資料檔；頁面（summary.html、每個實驗一頁）與�
 
 ## 三、dataset 欄位規範
 
-順序固定（`build.DATASET_COLUMNS`）：**索引 → 遊戲版本 → `GP_` → `SY_` → `NGP_` → `TAG_` → `SEG_` → Y／權重**。快層欄位 = `model.yaml` `fast` 列出的欄位（含註解掉、暫不放進 X 的）；要新增特徵先在 `build.py` 產生、再寫進 `model.yaml`。
+欄位順序與定義見 SPEC 0.1、第 5–7 節（程式 `build.DATASET_COLUMNS`）。動欄位時：
 
-| 類別 | 欄位 | 規則 |
-|---|---|---|
-| 索引 | `member_account`、`spin_ts`、`session_date`、`session_id`、`session_spin_idx`、`week_index` | `session_date` = session 起點的美東日期（切訓練／驗證、逐日檔的日期）；`session_id` = `session_date`（yyyymmdd）× 1000 ＋ 該玩家當天第幾個 session；`week_index` = 決策點自己的週 W；（玩家, `spin_ts`）唯一 |
-| 遊戲版本 | `game_version`、`arm`、`arm_ratio` | `arm` = 之後 20 手的主版本；`arm_ratio` ≥ 0.8 才抽入 |
-| 快層 `GP_` | 日水池、`GP_dailyRate_MEDIUM_PLUS`、`GP_dailyNoWin_x_spins`、`GP_flag_dryLong`（`model.yaml` 註解掉） | 水池類，**只用當手之前**的手 |
-| 快層 `SY_` | `SY_bet`、`SY_isBuyFeature`、`SY_balance`、`SY_balanceToBet`、`SY_first_balance` | 系統端狀態（當手開獎前已知） |
-| 快層 `NGP_` | `NGP_dailyTotalWinToBet`、`NGP_flag_coldLoss`（`model.yaml` 註解掉） | 水池與系統端組合的衍生特徵 |
-| 慢層 `TAG_` | `TAG_lifecycle`、`TAG_value_combined`、`TAG_source`、`TAG_week_index`、`TAG_is_zero_fill` | 取 `week_index` < W 的最新一筆；`TAG_week_index` = 取到那筆的週 |
-| 分群 `SEG_` | `SEG_lifecycle`、`SEG_value` | split 的分群鍵，值等於對應的 `TAG_` |
-
-- dataset 的 `TAG_lifecycle`／`SEG_lifecycle` 保留標籤表的六類；run、evaluate、變體讀入時依 `config.yaml` 的 `regroup` 把流失併入回流（`model.apply_regroup`），模型只看到五類。
-| Y／權重 | `churnNext20`、`w_cap` | 見第六節 |
-
-- session 可跨午夜；起點被讀取範圍切到的 session 不抽決策點（SPEC 5.4 條件 4）；session 須在起點隔天 12:00 前結束（截尾）。
-- 能由其他欄位推得的（`retained`、決策日、週一日期、當手 arm）不另存。新增欄位時遵守同一套前綴與順序，並同步更新 SPEC、測試、`test.ipynb`。
+- 順序固定：**索引 → 遊戲版本 → `GP_` → `SY_` → `NGP_` → `TAG_` → `SEG_` → Y／權重**；能由其他欄位推得的（`retained`、決策日、週一日期、當手 arm）不另存。
+- 快層欄位 = `model.yaml` `fast` 列出的欄位（含註解掉、暫不放進 X 的）；新增特徵先在 `build.py` 產生、再寫進 `model.yaml`。
+- dataset 的 `TAG_lifecycle`／`SEG_lifecycle` 保留六類，讀入時才依 `regroup` 併成五類（`model.apply_regroup`），所以 dataset 與模型看到的類別不同。
+- 新增或改欄位時同步更新 SPEC、測試、`test.ipynb`。
 
 ## 四、防洩漏紅線
 
@@ -70,49 +49,35 @@ feel_engine 只寫資料檔；頁面（summary.html、每個實驗一頁）與�
 
 ## 五、建模設定
 
-- `model.yaml`：每項寫成「欄位: 中文名稱」（用在樹圖與葉子規則）。`fast`（每個實驗都放）、`tags`（具名的 TAG_ 組合，不累加）、`experiments`（實驗清單與順序 = 比較表順序；分群用的標籤不放進同一個實驗）、`categories`（文字欄位只對列出的類別做 one-hot）、`missing`（缺值填 −1，目前不加 `_isna`）。
-- `config.yaml`：`tree`（`max_depth` 4、`min_samples_leaf` 1000、`min_impurity_decrease` 5e-5；all 與分群共用）、`splits.min_segment_train_n` 10000（all 與所有分群都適用，不足的群沿用 all 的樹）、`splits.groups.value: [低, 中, 高]`（其他群不建模、不評估）、`regroup`（流失併入回流）。
-- **測試規則**（SPEC 第 2 節）：一律用訓練 09-28～10-11、驗證只用下一週 10-12～10-18（一個訓練期間只驗證一週）；只跑 `model.yaml` 的實驗、不跑變體；生命週期流失併入回流；舊結果移到 `result／output/{agent_code}_{currency}_{game_id}/delete/`。
-- 訓練：`sample_weight` = `w_cap`、不用 `class_weight`；分群時對應的 `TAG_` 欄與群內常數欄自動移除。
-- 輸出：`tree_rules.json`、`valid_predictions.parquet`、`leaf_confidence.json`、`five_feelings*.json`、`evaluation/` 在 `output/{run}/model/{split}/tag_{tags}/`，實驗比較在 `output/{run}/summary.json`；給人看的 HTML 由本機 `report/` 產生。
+- 設定檔各區塊的用途見 SPEC 第 3、8 節，數值以 `config.yaml`、`model.yaml` 為準，不要在文件另抄一份。輸出檔案見 `README.md` 的「結果在哪」。
+- 一律照 SPEC 第 2 節的**測試規則**（日期以 `config.yaml` 為準）。
 - 不同設定檔跑出的結果會覆蓋同一個 split／tag，靠 `tree_rules.json` 的 `model_config_sha` 分辨。
-- evaluate 開始前會比對 `tree_rules.json`：run 之後 dataset 重建過（`dataset_signature` 不同）、`regroup` 改過，或該實驗的 X 欄位／缺值／類別與現在的 `model.yaml` 不同 → 不評估，先重跑 run；驗證期間預測有任何一筆在目前 dataset 找不到也會中止。
+- evaluate 開始前的過期檢查（SPEC 第 9 節）擋下時，先重跑 run，不要繞過。
 - 名稱別混淆：`dataset/{日期}.json`（逐日統計）與 `dataset/builds/*.json`（每次 build 的讀檔、R1–R7）是 build 的紀錄，跟實驗無關。
 
 ## 六、評估與解讀原則
 
 - **Y**：`churnNext20` = 之後 20 手內 session 結束，且結束後 24 小時內沒回來。和 `TAG_lifecycle = 流失`（標籤表依過去幾週給的分類）是兩回事。
-- **權重**：`w_cap` = min(1, 50 ÷ 玩家當天決策點數)，避免重度玩家主導。報流失率時說清楚是加權還是未加權。
+- **權重**：`w_cap` 壓低重度玩家的影響力（SPEC 5.5）；報流失率時說清楚是加權還是未加權。
 - **比較**：只在**共同樣本**上比（value 只建模低／中／高時，共同樣本就是這三群），用玩家層級 bootstrap。差距的 95% 區間不含 0 才說「較佳」，否則寫「無顯著差異」。差距 < 0.01 時不下結論。
 - **特徵重要度**：`SY_balance`、`SY_balanceToBet` 主導多半是「錢用完就走」的機械性流失，解讀時要點出來。
 - **手工特徵**：決策樹能自己學「A 門檻且 B 門檻」，旗標類特徵多半多餘。只有樹做不出的東西才值得手工做：跨欄位比例、順序或連續性。
 - **標籤**：`TAG_lifecycle = 新手` 約八成其實是無紀錄補上的；需要區分時用 `TAG_source`。
-- **版本**：版本依玩家狀態分派，arm 之間的原始流失率不可直接比較，要看第 9 節校正後的加權留存率；信心低的最高留存版本不能直接當版本效果。
+- **版本**：版本依玩家狀態分派，arm 之間的原始流失率不可直接比較，要看第 9 節校正後的加權留存率（不參考遊戲端現行規則，只用資料校正）；信心低的最高留存版本不能直接當版本效果。`_1`／`_2`／`_3` 只在 session 第 60 手後出現、主版本篩選偏向 session 最後一個決策點，解讀版本差距時要想到這兩點（`STATUS.md`）。
+- **金額與時間**：注單的 `bet_points`、`prize`、`points`、`last_points` 是實際金額 × 100，全程不除回去，樹的金額門檻 ÷ 100 才是 PHP。`create_at` 是 UTC，session、今日、週用美東。
 
 ## 七、資料檢查
 
 - 改 build 或特徵後：跑 pytest，再 build（改了 `pipeline/data.py`、`build.py`（含註解）或 build 相關設定，日子會被判為過期、自動重建），再執行 `test.ipynb`（含不經過 build.py、從注單快取獨立重算抽樣玩家的逐欄比對），兩個環境都要過。
 - 報告數字前先確認產出時間與設定一致（`tree_rules.json` 的 `run_at`、各日 `{日期}.json` 的 `build_id`）。
 
-## 八、目前狀態與待決事項（2026-11-30，回答前先確認是否已變）
+## 八、目前狀態與待確認事項
 
-| 項目 | 狀態 |
-|---|---|
-| SPEC 第 9–11 節 | 第 9 節（含 9.4 五個體感補位）已實作，交付檔在本機 `report/`；第 10–11 節（策略表、離線評估）未實作，需先填 `version_map`。目前不考慮成本，只看留存 |
-| `version_map` | 未填，以 `game_version` 暫代 arm（`--provisional-arm`）；交付報告的體感名稱用 `report/config.yaml` 的 `deliver.version_names`（推測） |
-| 交付檔 | 由本機 `report/` 產生（`python -m report.cli deliver`），在 `result/{run}/deliver/`；說明見 `report/README.md` |
-| 期間 | `config.yaml` 是訓練 09-28～10-11、驗證 10-12～10-18（測試規則），`result/` 只留這個 run；舊結果（流失併入回流之前的三個 run、X 含兩個旗標的 `…_valid_20261012-20261018_flags`）在 `result／output/TCG_PHP_22071/delete/` |
-| 特徵 | dataset 快層 18 欄 = `model.yaml` `fast` 列出的欄位；X 用其中 16 欄（`GP_flag_dryLong`、`NGP_flag_coldLoss` 註解掉，仍在 dataset） |
-| `bet_points = 0` 的列 | 實際是免費卡 `22071_card_1.0.0_4` 與 `game_mode 1011` 派彩，不是免費局；併入前一手會改變 82% 該手的倍數區間（佔全部付費手 0.05%） |
-| 版本與 session 位置 | `_1`／`_2`／`_3` 只在 session 第 60 手之後出現，但 session 位置不在 X 與傾向分數；`arm_dominance` 的篩選偏向 session 最後一個決策點（`_1` 受影響最大）；session 結束前的版本偏向 `_0`／`_5`。樣本 arm 的定義仍待決定（SPEC 14.1） |
+見本機的 `STATUS.md`（不在 repo）：結果資料夾、快取範圍、待確認的問題與「等誰」。回答前先讀；更新規則見專案根目錄的 `CLAUDE.md`。
 
 ## 九、工作原則
 
-- 全程使用**繁體中文**。
-- 使用者說「先討論」時只分析、不改檔。定義類變更（Y、特徵、分群、權重）先確認再動手。
-- 改動一律成套：SPEC ＋ 程式 ＋ 測試 ＋ `test.ipynb`／報告，最後回報實際驗證結果（測試數、檢查數、重建後數值是否不變）。
-- SQL 一律依 `.claude/agents/sql.md`。程式、SQL、notebook 中不得出現破壞性 SQL 語句。
-- 需要使用者決定的事（門檻、小群合併、`version_map`、要不要安裝套件）列出選項與數據，不替使用者決定。
+開始工作前先讀專案根目錄的 `CLAUDE.md`：文件分工、`STATUS.md` 即時更新規則與共同工作原則都在那裡。SQL 一律依 `.claude/agents/sql.md`。
 
 ## 十、常見任務
 
