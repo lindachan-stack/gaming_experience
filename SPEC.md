@@ -106,9 +106,17 @@ gaming_experience/
 │       ├── model/{split}/tag_{tags}/ # tree_rules.json、valid_predictions.parquet、leaf_confidence.json、five_feelings*.json、evaluation/
 │       ├── summary.json              # 實驗比較：AUC ＋ 信心（8.2）
 │       └── state_debug/              # build 時隨機 5 位玩家的完整逐手狀態
-└── result/{run}/                     # 給人看的成果
-    └── build/                        # data_quality_report.md、build_report.md
+├── result/{run}/                     # 給人看的成果
+│   └── build/                        # data_quality_report.md、build_report.md
+└── release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/   # 上線版本封存（本機，不在 repo；封存後不動）
+    ├── README.md                     # 識別資訊（commit、build_id、dataset 簽章）、重現步驟、驗證紀錄
+    ├── SHA256SUMS                    # 全部檔案的指紋
+    ├── env/                          # Python 版本、套件清單、Chrome 版本、git commit 與未 commit 的檔案
+    └── project/                      # 可直接重跑的專案：程式（含 report/）、注單與標籤的 manifest、交付補值用的標籤週、
+                                      #   本 run 的逐日 dataset 與 build 紀錄、output/{run}、result/{run}（含交付檔）
 ```
+
+上線版本切在逐日 dataset 封存：dataset 之前依賴資料庫（可能重抓、標籤表會補），之後由程式、設定、環境決定。原始注單不封存，只存 manifest（列數），重抓後列數相符才是同一份資料。
 
 頁面（`result/{run}/summary.html`、每個實驗一頁）與交付檔（`result/{run}/deliver/`）由本機的 `report/` 產生，說明在 `report/README.md`。指令（抓資料、build、run、evaluate、compare）與參數見 `README.md`。
 
@@ -190,6 +198,7 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
   R7 → 讀 9 欄 → R1–R4 → 轉美東 → 依玩家雜湊寫入分桶（暫存）
 
 第二段 pipeline/build.py（逐桶，可平行）
+  ⓪ 原始列統計（R8）      第 12 節
   ① 逐手序列              5.1
   ② 逐手狀態（水池）      5.2  ┐ 在完整序列上計算
   ③ session 與 Y          5.3  ┘
@@ -499,6 +508,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 | R5 | 相鄰付費手 balance 不相接比例 | 只報告 |
 | R6 | 找不到前一個付費手的免費局列 | 排除 |
 | R7 | 快取是否涵蓋讀取範圍 | 前段（讀取範圍起點）或分析日不足 → 中止；只有後段不足 → 警告並截尾（快取補上後該日視為過期，5.0） |
+| R8 | 建模前檢查：去重後的原始列依美東日期 × 付費手（`bet_points` > 0）／免費手（`bet_points` = 0，不併入付費手）× `game_version`，算 hit_rate（`prize` > 0 的列數 ÷ 列數）與 RTP（Σ`prize` ÷ Σ`bet_points`，只算付費手；免費手下注為 0，只列贏分）。報告分兩個角度：每日（每日 × 版本）與每個版本（本 run 全部日子），另列每日總局數（列數）與總下注 | 只報告，不設門檻 |
 
 成本：第一段每次只載入一個日檔；第二段逐桶處理，逐手狀態不落地。實測（21 天、595 萬個決策點，48 桶、2 個 worker）：第一段約 30 秒、第二段約 85 秒。
 
@@ -513,6 +523,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 - 付費手 bet 100、prize 0，之後兩筆免費局 prize 300、200 → 合併為 prize 500、SMALL_WIN。
 - 倍數邊界：0 → NO_WIN；0.5 → TINY；1.0 → SMALL；7.0 → MEDIUM；30.0 → BIG。
 - 同秒兩筆依檔內順序；免費局的 `game_version` 不影響合併後的 arm。
+- R8：兩位玩家的付費手、免費手（含版本為空）、美東前一天 23:59 與隔天 00:01 的列 → 只算當天，各版本的列數、`prize` > 0 列數、Σbet、Σprize 與手算相同；分兩桶算再相加 = 一起算。報告的每日總局數與總下注、hit_rate、RTP 與手算相同，免費手不列 RTP、不出現警告。
 
 **特徵**：一位玩家、同 session、同美東日、間隔 1 分鐘：
 

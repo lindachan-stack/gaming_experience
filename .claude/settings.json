@@ -10,7 +10,9 @@
       "Bash(git clean:*)",
       "Bash(chmod -R:*)",
       "Read(./.env)",
-      "Read(./.env.*)"
+      "Read(./.env.*)",
+      "Edit(./release/**)",
+      "Edit(//Users/linda_chan/Documents/gaming_experience/release/**)"
     ]
   }
 }

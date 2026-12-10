@@ -29,6 +29,7 @@
 - 定義類變更（Y、特徵、分群、權重）先確認再動手；需要使用者決定的事（門檻、小群合併、`version_map`、要不要安裝套件）列出選項與數據，不替使用者決定。
 - 改動一律成套：SPEC ＋ 程式 ＋ 測試 ＋ `test.ipynb`／報告，最後回報實際驗證結果（測試數、檢查數、重建後數值是否不變）。
 - 結果檔不刪除：不再使用的移到 `result／output/{agent_code}_{currency}_{game_id}/delete/`；覆寫前先看目標。
+- 上線版本封存在 `release/`（結構見 SPEC 第 2 節）：已存在的版本資料夾不修改、不刪除；新的一版另開資料夾，封存後依該資料夾 `README.md` 的步驟在別處重跑驗證。
 - `report/` 與 `STATUS.md` 只在本機、不推 GitHub；repo 是公開的，程式註解與文件不放玩家帳號。
 - 程式、SQL、notebook 中不得出現破壞性 SQL 語句（`DROP`／`DELETE`／`TRUNCATE`／`ALTER`）。
 - commit、push 只在使用者要求時做，直接推 `main`。

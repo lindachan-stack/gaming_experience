@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-PY="${PY:-/Users/linda_chan/miniconda3/envs/py311/bin/python}"   # 需要 polars、scikit-learn
+PY="${PY:-/Users/linda_chan/miniconda3/envs/game_experience/bin/python}"   # 需要 polars、scikit-learn
 MODEL_CONFIG="${MODEL_CONFIG:-feel_engine/config/model.yaml}"
 
 if [[ "${1:-}" == "--build" ]]; then

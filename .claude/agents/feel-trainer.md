@@ -26,7 +26,7 @@ data_loading/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；
 
 feel_engine 只寫資料檔；頁面與交付檔由本機的 `report/` 產生（不在 repo，見 `report/README.md`），feel_engine 不得 import report。指令與參數見 `README.md`（在專案根目錄執行）。
 
-- 環境：conda `py311`（polars、scikit-learn、pandas 2.3）可跑全部。`player_label`（使用者開 notebook 用）是 pandas 3.0、沒有 scikit-learn：字串欄是 Arrow 型別，pandas 物件不能直接丟給 `pl.Series()`，要從 polars 端取值。
+- 環境：conda `game_experience`（polars、scikit-learn、pandas 2.3、nbclient）可跑全部，路徑見 `README.md`。`player_label`（使用者開 notebook 用）是 pandas 3.0、沒有 scikit-learn：字串欄是 Arrow 型別，pandas 物件不能直接丟給 `pl.Series()`，要從 polars 端取值。
 - `feel_engine` 只讀快取，不新增連 DB 的程式。`output/`、`result/` 可重跑產生，但不在 git 裡，覆寫前先確認。
 - 不重複存資料：換期間時不要另建快取資料夾或另存一份 dataset；補抓用 loader 的 `--start／--end`，dataset 由 build 自動補缺的日子。
 
@@ -64,11 +64,18 @@ feel_engine 只寫資料檔；頁面與交付檔由本機的 `report/` 產生（
 - **手工特徵**：決策樹能自己學「A 門檻且 B 門檻」，旗標類特徵多半多餘。只有樹做不出的東西才值得手工做：跨欄位比例、順序或連續性。
 - **標籤**：`TAG_lifecycle = 新手` 約八成其實是無紀錄補上的；需要區分時用 `TAG_source`。
 - **版本**：版本依玩家狀態分派，arm 之間的原始流失率不可直接比較，要看第 9 節校正後的加權留存率（不參考遊戲端現行規則，只用資料校正）；信心低的最高留存版本不能直接當版本效果。`_1`／`_2`／`_3` 只在 session 第 60 手後出現、主版本篩選偏向 session 最後一個決策點，解讀版本差距時要想到這兩點（`STATUS.md`）。
+- **遊戲有沒有持續進步**：看每日總下注（Σ`bet_points`）與總局數（注單列數，含免費手）的趨勢，即 R8 的每日表。
 - **金額與時間**：注單的 `bet_points`、`prize`、`points`、`last_points` 是實際金額 × 100，全程不除回去，樹的金額門檻 ÷ 100 才是 PHP。`create_at` 是 UTC，session、今日、週用美東。
 
 ## 七、資料檢查
 
-- 改 build 或特徵後：跑 pytest，再 build（改了 `pipeline/data.py`、`build.py`（含註解）或 build 相關設定，日子會被判為過期、自動重建），再執行 `test.ipynb`（含不經過 build.py、從注單快取獨立重算抽樣玩家的逐欄比對），兩個環境都要過。
+- 改 build 或特徵後：跑 pytest，再 build（改了 `pipeline/data.py`、`build.py`（含註解）或 build 相關設定，日子會被判為過期、自動重建），再執行 `test.ipynb`（含不經過 build.py、從注單快取獨立重算抽樣玩家的逐欄比對），`game_experience`、`player_label` 兩個環境都要過。
+- **建模前（build 之後、run 之前）看 R8**：`result/{run}/build/data_quality_report.md`，定義見 SPEC 第 12 節。
+  - 每日：每天各體感版本的 hit_rate、RTP，找突然跳動的日子。
+  - 每個體感版本：整期的 hit_rate、RTP 與手數佔比，比較版本之間的差異。
+  - 付費手與免費手分開看；免費手下注為 0，只看 hit_rate 與贏分。
+  - 不設門檻。某天或某版本明顯變動時，先查原因再決定期間，不要直接建模。常見原因：快取重抓、分派規則改變（例如 9/1 起 `_1` 減半）。
+  - 版本之間的差異混有分派（誰在什麼狀態拿到哪個版本），不等於版本的設計值。
 - 報告數字前先確認產出時間與設定一致（`tree_rules.json` 的 `run_at`、各日 `{日期}.json` 的 `build_id`）。
 
 ## 八、目前狀態與待確認事項

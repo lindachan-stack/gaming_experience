@@ -7,7 +7,7 @@
 執行方式：
 
 - 所有指令都在**專案根目錄**執行。
-- Python 用 conda `py311`（需要 polars、scikit-learn）：`/Users/linda_chan/miniconda3/envs/py311/bin/python`。下文的 `python` 都指它。
+- Python 用 conda `game_experience`（polars、scikit-learn 等，含背景執行 `test.ipynb` 用的 nbclient）：`/Users/linda_chan/miniconda3/envs/game_experience/bin/python`。下文的 `python` 都指它。
 
 ## 最常用：一次跑完實驗
 
@@ -53,6 +53,7 @@ python data_loading/tag_loader.py --start 2026-09-28 --end 2026-10-05          #
 | `output/{run}/model/{split}/tag_{tags}/` | 每個實驗：`tree_rules.json`、`valid_predictions.parquet`、`leaf_confidence.json`、`five_feelings.json`、`five_feelings_2.json`、`evaluation/`（三種葉子的統計、合併節點、補位） |
 | `output/TCG_PHP_22071/dataset/` | 逐日 dataset：`{日期}.parquet`（決策點）、`{日期}.json`（指紋、逐日統計）、`builds/`（每次 build 的紀錄） |
 | `result/{run}/build/` | 資料檢查與 build 報告 |
+| `release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/` | 上線版本封存（本機）：重現步驟在該資料夾的 `README.md` |
 
 頁面（`result/{run}/summary.html`、每個實驗一頁）與交付檔（`result/{run}/deliver/`）由本機的 `report/` 產生。
 
@@ -62,4 +63,4 @@ python data_loading/tag_loader.py --start 2026-09-28 --end 2026-10-05          #
 python -m pytest -q feel_engine/tests   # 單元測試（合成資料）
 ```
 
-`test.ipynb`：dataset 長相與資料檢查，包含不經過 build 程式、從注單快取獨立重算抽樣玩家的逐欄比對（kernel 用 `py311` 或 `player_label`）。
+`test.ipynb`：dataset 長相與資料檢查，包含不經過 build 程式、從注單快取獨立重算抽樣玩家的逐欄比對（kernel 用 `game_experience` 或 `player_label`）。

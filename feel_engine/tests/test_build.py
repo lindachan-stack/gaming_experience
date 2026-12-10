@@ -25,6 +25,7 @@ from feel_engine.pipeline.build import (
     build_spin_table,
     decision_table,
     merge_free_spins,
+    raw_row_stats,
     select_decisions,
 )
 from feel_engine.pipeline.data import (
@@ -535,6 +536,52 @@ def test_prepare_day_dedups_and_flags_buy_and_free():
     assert out["is_buy"].to_list() == [False, True, False]
     assert out["is_free"].to_list() == [False, True, True]          # 19 = Base＋Free＋BUY、3 = Base＋Free
     assert str(out["ts"].dtype.time_zone) == TZ
+
+
+R8_ROWS = [
+    {"member_account": "p1", "ts": datetime(2026, 8, 17, 23, 59, tzinfo=ET), "bet_points": 100, "prize": 900,
+     "game_version": "v_umb"},                                                                  # 前一天：不算
+    {"member_account": "p1", "ts": T0, "bet_points": 100, "prize": 0, "game_version": "v_umb"},
+    {"member_account": "p1", "ts": T0 + timedelta(minutes=1), "bet_points": 100, "prize": 250, "game_version": "v_umb"},
+    {"member_account": "p1", "ts": T0 + timedelta(minutes=2), "bet_points": 0, "prize": 40, "game_version": "card"},
+    {"member_account": "p1", "ts": T0 + timedelta(minutes=3), "bet_points": 0, "prize": 0, "game_version": "card"},
+    {"member_account": "p2", "ts": T0 + timedelta(minutes=1), "bet_points": 200, "prize": 100, "game_version": "v_high"},
+    {"member_account": "p2", "ts": datetime(2026, 8, 18, 23, 59, tzinfo=ET), "bet_points": 100, "prize": 0,
+     "game_version": "v_high"},                                                                 # UTC 已是隔天，美東仍是當天
+    {"member_account": "p2", "ts": datetime(2026, 8, 18, 23, 59, 30, tzinfo=ET), "bet_points": 0, "prize": 500,
+     "game_version": ""},                                                                       # 版本為空的免費手
+    {"member_account": "p2", "ts": datetime(2026, 8, 19, 0, 1, tzinfo=ET), "bet_points": 100, "prize": 0,
+     "game_version": "v_high"},                                                                 # 隔天：不算
+]
+R8_DAY = {
+    "paid": {"v_umb": {"rows": 2, "hit_rows": 1, "sum_bet": 200, "sum_prize": 250},
+             "v_high": {"rows": 2, "hit_rows": 1, "sum_bet": 300, "sum_prize": 100}},
+    "free": {"card": {"rows": 2, "hit_rows": 1, "sum_bet": 0, "sum_prize": 40},
+             "": {"rows": 1, "hit_rows": 1, "sum_bet": 0, "sum_prize": 500}},
+}
+
+
+def test_r8_counts_raw_rows_by_et_day_paid_free_and_version():
+    """R8：原始列依美東日期 × 付費／免費 × game_version 計列數、prize > 0 列數、Σbet、Σprize；免費手不併入付費手。"""
+    assert raw_row_stats(make_raw(R8_ROWS), (DAY,)) == {str(DAY): {"r8": R8_DAY}}
+    # 分在兩個桶各自計算、再逐鍵相加 = 一起計算
+    a, b = (raw_row_stats(make_raw([r for r in R8_ROWS if r["member_account"] == m]), (DAY,))[str(DAY)] for m in ("p1", "p2"))
+    assert add_stats(a, b) == {"r8": R8_DAY}
+
+
+def test_r8_report_lists_hit_rate_and_rtp_by_day_and_version():
+    """R8 報告：每日總局數與總下注、每日 × 版本的 hit_rate 與 RTP、各版本整期；免費手不算 RTP、不設門檻。"""
+    from feel_engine.pipeline.report import r8_section
+
+    nxt = str(DAY + timedelta(days=1))
+    text = "\n".join(r8_section({str(DAY): {"r8": R8_DAY}, nxt: {}}, "PHP"))
+    assert "| 2026-08-18 | 7 | 4 | 3 | 5 | 4 | 5 |" in text                   # 總局數、付費、免費、總下注、贏分（÷ 100）
+    assert "| 2026-08-18 | 50.00% | 50.00% | 50.00% | 66.67% |" in text        # hit_rate：v_high、v_umb、付費手、免費手
+    assert "| 2026-08-18 | 33.33% | 125.00% | 70.00% |" in text                # RTP：100 ÷ 300、250 ÷ 200、350 ÷ 500
+    assert "| 免費手 | `card` | 2 | 66.67% | 50.00% | — | 0 | — |" in text
+    assert "| 免費手 | `（空）` | 1 | 33.33% | 100.00% | — | 5 | — |" in text
+    assert f"沒有 R8 的日子（舊程式建的，重跑 build 後才有）：{nxt}" in text
+    assert "⚠️" not in text
 
 
 def test_bucketing_keeps_each_player_in_one_bucket(tmp_path):

@@ -3,6 +3,7 @@
 第二段：逐桶建立逐手序列、狀態、Y、決策點、權重、特徵（SPEC 5.1–6），合併後附加慢層標籤與分群欄位（7、8.1）。
 
 每桶依序：
+  ⓪ raw_row_stats         R8 建模前檢查：原始列逐日 × 付費／免費 × 版本的 hit_rate、RTP 材料（第 12 節）
   ① merge_free_spins      逐手序列：排序、併入免費局（5.1）
   ② add_pool_state        逐手狀態：日水池（5.2）                                ┐ 在完整序列上計算
   ③ add_sessions          session 表與 Y、截尾、窗口主版本（5.3、5.4）           ┘
@@ -572,6 +573,25 @@ def spin_stats(spins: pl.DataFrame, days: tuple[date, ...]) -> dict[str, dict]:
     return out
 
 
+def raw_row_stats(raw: pl.DataFrame, days: tuple[date, ...]) -> dict[str, dict]:
+    """R8 建模前檢查（第 12 節）：逐日（每一列的美東日期，只算 days）× 付費手（bet_points > 0，paid）／免費手
+    （bet_points = 0，free）× game_version 的列數、prize > 0 的列數、Σbet_points、Σprize。
+    用去重後的原始列，免費手不併入付費手；回傳 {日期: {"r8": {"paid"|"free": {game_version: {...}}}}}。"""
+    g = (
+        raw.filter(pl.col("ts").dt.date().is_in(list(days)))
+        .group_by(et_date=pl.col("ts").dt.date(),
+                  kind=pl.when(pl.col("bet_points") > 0).then(pl.lit("paid")).otherwise(pl.lit("free")),
+                  game_version=pl.col("game_version").fill_null(""))
+        .agg(rows=pl.len(), hit_rows=(pl.col("prize") > 0).sum(),
+             sum_bet=pl.col("bet_points").sum(), sum_prize=pl.col("prize").sum())
+    )
+    out: dict[str, dict] = {}
+    for r in g.iter_rows(named=True):
+        day = out.setdefault(str(r["et_date"]), {"r8": {"paid": {}, "free": {}}})
+        day["r8"][r["kind"]][r["game_version"]] = {k: int(r[k]) for k in ("rows", "hit_rows", "sum_bet", "sum_prize")}
+    return out
+
+
 def process_bucket(bucket: int, p: BuildParams, debug: bool, store: StorePaths, rp: RunPaths) -> dict:
     """處理一個桶：寫出暫存的 dataset_parts/bucket=XX.parquet，回傳統計（by_day：本次各天的逐日統計）。"""
     t0 = time.time()
@@ -580,6 +600,7 @@ def process_bucket(bucket: int, p: BuildParams, debug: bool, store: StorePaths, 
     if not store.pre_range_last.exists():
         raise DataCheckError(f"找不到 {rel(store.pre_range_last)}：第一段沒有完成，請重跑 build")
     pre_last = pl.read_parquet(store.pre_range_last).join(raw.select(PLAYER).unique(), on=PLAYER, how="semi")
+    raw_stats = raw_row_stats(raw, p.days)
     spins, merge_stats = build_spin_table(raw, p, pre_last)
     del raw
     dp, dstats = decision_table(spins, p)
@@ -598,7 +619,8 @@ def process_bucket(bucket: int, p: BuildParams, debug: bool, store: StorePaths, 
     per_spin_day = spin_stats(spins, p.days)
     by_day = {}
     for d in (str(x) for x in p.days):
-        by_day[d] = {**per_spin_day.get(d, {}), **merge_stats["by_day"].get(d, {}), **dstats["by_day"].get(d, {})}
+        by_day[d] = {**per_spin_day.get(d, {}), **merge_stats["by_day"].get(d, {}), **dstats["by_day"].get(d, {}),
+                     **raw_stats.get(d, {})}
     return {
         "bucket": bucket,
         "raw_rows": n_raw,

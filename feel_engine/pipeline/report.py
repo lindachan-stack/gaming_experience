@@ -7,9 +7,11 @@ from datetime import date
 
 import polars as pl
 
-from feel_engine.pipeline.build import FEATURES, SEG_COLUMNS, TAG_SOURCE_NONE, TAG_SOURCE_OLDER, TAG_SOURCE_PREV
+from feel_engine.pipeline.build import FEATURES, SEG_COLUMNS, TAG_SOURCE_NONE, TAG_SOURCE_OLDER, TAG_SOURCE_PREV, add_stats
 from feel_engine.pipeline.data import OUTCOMES, R4_WARN_RATIO
 from feel_engine.paths import rel
+
+AMOUNT_SCALE = 100   # 金額欄位 = 實際金額 × 100（SPEC 0.1）；報告的金額 ÷ 100 寫成實際幣別
 
 
 
@@ -38,6 +40,74 @@ def _sum(buckets: list[dict], *path: str) -> float:
 # ---------------------------------------------------------------------------
 def _span(days: list[str]) -> str:
     return days[0] if len(days) == 1 else f"{days[0]}～{days[-1]}"
+
+
+def _money(v: float) -> str:
+    return f"{v / AMOUNT_SCALE:,.0f}"
+
+
+def r8_section(day_stats: dict[str, dict], currency: str) -> list[str]:
+    """R8 建模前檢查（只列數字、不判定）：每日總局數與總下注、每日 × 版本的 hit_rate 與 RTP、各版本整期。
+    day_stats：本 run 各天的逐日統計（stats["r8"] = {"paid"|"free": {game_version: 列數、prize > 0 列數、Σbet、Σprize}}）。"""
+    days = sorted(day_stats)
+    have = [d for d in days if day_stats[d].get("r8")]
+    lines = ["", "## R8 建模前檢查（本 run 的日子，依每一列的美東日期）", "",
+             "- 原始列（去重後）：付費手 = `bet_points` > 0、免費手 = `bet_points` = 0（多為免費卡），免費手不併入付費手。"
+             "只列數字，不判定。",
+             "- hit_rate = `prize` > 0 的列數 ÷ 列數；RTP = Σ`prize` ÷ Σ`bet_points`（付費手；免費手下注為 0，只列贏分）；"
+             f"金額 ÷ {AMOUNT_SCALE} = {currency}。",
+             "- 遊戲有沒有持續進步：看每日總下注與總局數的趨勢。"]
+    if len(have) < len(days):
+        lines.append(f"- 沒有 R8 的日子（舊程式建的，重跑 build 後才有）：{'、'.join(d for d in days if d not in have)}")
+    if not have:
+        return lines
+    r8 = {d: day_stats[d]["r8"] for d in have}
+
+    def total(groups) -> dict:
+        out: dict = {}
+        for g in groups:
+            out = add_stats(out, g)
+        return out
+
+    paid_day = {d: total(r8[d]["paid"].values()) for d in have}
+    free_day = {d: total(r8[d]["free"].values()) for d in have}
+    by_ver = {kind: {v: total(r8[d][kind][v] for d in have if v in r8[d][kind])
+                     for v in sorted({v for d in have for v in r8[d][kind]})} for kind in ("paid", "free")}
+    paid_ver, free_ver = by_ver["paid"], by_ver["free"]
+    versions = list(paid_ver)
+    paid_all, free_all = total(paid_day.values()), total(free_day.values())
+    g = lambda s, k: (s or {}).get(k, 0)  # noqa: E731
+    hit = lambda s: _pct(g(s, "hit_rows"), g(s, "rows"))  # noqa: E731
+    rtp = lambda s: _pct(g(s, "sum_prize"), g(s, "sum_bet"))  # noqa: E731
+    label = lambda v: f"`{v or '（空）'}`"  # noqa: E731
+
+    def amounts(day: str, p: dict, f: dict) -> list:
+        return [day, f"{g(p, 'rows') + g(f, 'rows'):,}", f"{g(p, 'rows'):,}", f"{g(f, 'rows'):,}",
+                _money(g(p, "sum_bet")), _money(g(p, "sum_prize")), _money(g(f, "sum_prize"))]
+
+    lines += [
+        "", "### 每日：總局數與總下注", "",
+        _table(["美東日期", "總局數（列數）", "付費手", "免費手", f"總下注（{currency}）", f"付費手贏分（{currency}）",
+                f"免費手贏分（{currency}）"],
+               [amounts(d, paid_day[d], free_day[d]) for d in have] + [amounts("**整期**", paid_all, free_all)]),
+        "", "### 每日 × 版本：hit_rate", "",
+        _table(["美東日期", *map(label, versions), "付費手", "免費手"],
+               [[d, *(hit(r8[d]["paid"].get(v)) for v in versions), hit(paid_day[d]), hit(free_day[d])] for d in have]
+               + [["**整期**", *(hit(paid_ver[v]) for v in versions), hit(paid_all), hit(free_all)]]),
+        "", "### 每日 × 版本：RTP（付費手）", "",
+        _table(["美東日期", *map(label, versions), "付費手"],
+               [[d, *(rtp(r8[d]["paid"].get(v)) for v in versions), rtp(paid_day[d])] for d in have]
+               + [["**整期**", *(rtp(paid_ver[v]) for v in versions), rtp(paid_all)]]),
+        "", "### 各版本（本 run 全部日子）", "",
+        _table(["類型", "game_version", "列數", "佔該類型", "hit_rate", f"總下注（{currency}）", f"贏分（{currency}）", "RTP"],
+               [["付費手", label(v), f"{g(s, 'rows'):,}", _pct(g(s, "rows"), g(paid_all, "rows")), hit(s),
+                 _money(g(s, "sum_bet")), _money(g(s, "sum_prize")), rtp(s)]
+                for v, s in sorted(paid_ver.items(), key=lambda kv: -kv[1]["rows"])]
+               + [["免費手", label(v), f"{g(s, 'rows'):,}", _pct(g(s, "rows"), g(free_all, "rows")), hit(s),
+                   "—", _money(g(s, "sum_prize")), "—"]
+                  for v, s in sorted(free_ver.items(), key=lambda kv: -kv[1]["rows"])]),
+    ]
+    return lines
 
 
 def write_data_quality_report(rp, builds: dict[str, dict], version_map: dict, day_stats: dict[str, dict] | None,
@@ -100,6 +170,7 @@ def write_data_quality_report(rp, builds: dict[str, dict], version_map: dict, da
             f"{gap:.0f} 分鐘以上才出現 {_sum(b, 'free_late'):,} 筆"
             f"（{_pct(_sum(b, 'free_late'), _sum(b, 'free_merged'))}）",
         ]
+        parts += r8_section(day_stats, cache.get("currency", ""))
     parts += [
         "",
         "## 逐日明細（各次 build 讀取範圍內的列）",
