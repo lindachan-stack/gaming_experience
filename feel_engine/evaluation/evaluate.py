@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-第 9 節主流程：葉子 × arm 評估（只用驗證期間）→ 每片葉子留存率最高的 arm；只寫資料檔，頁面由本機的 report/ 產生。
+第 9 節主流程：葉子 × arm 評估（只用驗證期間）→ 每片葉子留存率最高的 arm；只寫資料檔，頁面由本機的 reporter/ 產生。
 
   檢查      run 的輸出要對得上目前的 dataset 與 model.yaml（stale_reason、unmatched_predictions）
   9.1       傾向分數與結果模型：所有實驗共用、只配適一次（propensity.py）
@@ -11,7 +11,7 @@
 暫代模式（version_map 未填）：arm = game_version；不換算 M1–M7（第 10 節）。
 輸出：output/.../leaf_confidence.json（每片葉子的信心）、five_feelings.json／five_feelings_2.json（補位結果；
       five_feelings.enabled 時，每個實驗都做「五個體感1」「五個體感2」兩種）、
-      evaluation/（三種葉子的統計、合併節點與補位，bundle.py）；最後重做 summary.json（AUC ＋ 信心分數）。
+      evaluation/（三種葉子的統計、合併節點與補位，bundle.py）；最後重做 summary.json（AUC ＋ 中高葉子佔比）。
 """
 from __future__ import annotations
 
@@ -135,7 +135,7 @@ def evaluate_experiments(rp: RunPaths, cfg: dict, mcfg: dict, valid: pd.DataFram
     for split, tags in present:
         title = f"實驗 {experiments.index((split, tags)) + 1}：{split}／{_tag_label(tags)}"
         paths.append(evaluate_experiment(rp, cfg, split, tags, title, V, ps, base))
-    from feel_engine.evaluation.compare import write_summary      # 信心更新後重做 summary.json（AUC ＋ 信心分數）
+    from feel_engine.evaluation.compare import write_summary      # 信心更新後重做 summary.json（AUC ＋ 中高葉子佔比）
 
     write_summary(rp, cfg, mcfg)
     return paths

@@ -8,7 +8,7 @@
   python -m feel_engine.cli run                                  # 跑 model.yaml 的 experiments 全部（訓練期間訓練、驗證期間預測）
   python -m feel_engine.cli run --split all --tags lifecycle     # 只跑一組（可逗號分隔，跑所有組合）
   python -m feel_engine.cli run --model-config my.yaml           # 換一份特徵與實驗設定檔
-  python -m feel_engine.cli compare                              # 實驗比較 summary.json（AUC ＋ 信心分數；run、evaluate 結束時也會做）
+  python -m feel_engine.cli compare                              # 實驗比較 summary.json（AUC ＋ 中高葉子佔比；run、evaluate 結束時也會做）
   python -m feel_engine.cli evaluate                             # 第 9 節：葉子 × 版本留存率、信心、補位（evaluation/）
 只寫資料檔（JSON／parquet）；給人看的頁面與交付檔不在本套件。
 """
@@ -243,7 +243,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
-    """實驗比較：所有已跑過的實驗，依 model.yaml 的 experiments 排序，在共同樣本上比較 AUC 與信心分數。"""
+    """實驗比較：所有已跑過的實驗，依 model.yaml 的 experiments 排序，在共同樣本上比較 AUC，並列中高葉子佔比。"""
     cfg = load_config(args.config)
     _summary(run_paths(run_name(cfg)), cfg, args.model_config)
     return 0
@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     e = sub.add_parser("evaluate", help="第 9 節：葉子 × 版本留存率、信心、補位（每個實驗一份評估結果；需先 run）")
     e.add_argument("--model-config", type=Path, default=MODEL_CONFIG_PATH, help="特徵與實驗設定檔")
     e.set_defaults(func=cmd_evaluate)
-    c = sub.add_parser("compare", help="實驗比較 summary.json：AUC ＋ 信心分數（依 model.yaml 的 experiments 排序；run、evaluate 結束時也會做）")
+    c = sub.add_parser("compare", help="實驗比較 summary.json：AUC ＋ 中高葉子佔比（依 model.yaml 的 experiments 排序；run、evaluate 結束時也會做）")
     c.add_argument("--model-config", type=Path, default=MODEL_CONFIG_PATH, help="特徵與實驗設定檔（取實驗順序）")
     c.set_defaults(func=cmd_compare)
 

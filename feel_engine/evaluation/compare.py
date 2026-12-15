@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-決策樹的實驗比較（跨實驗 = split × tags）→ output/{run}/summary.json：AUC ＋ 信心分數。
+決策樹的實驗比較（跨實驗 = split × tags）→ output/{run}/summary.json：AUC ＋ 中高葉子佔比。
 
 - 讀 run 產生的 output/{run}/model/{split}/tag_{tags}/valid_predictions.parquet；
   排序依 model.yaml 的 experiments，清單外的結果附在最後並標示。
 - 共同樣本：每個實驗都有預測的驗證期間決策點（value 只建模低／中／高時，共同樣本就是這三群），在同一批決策點上比較。
 - AUC 以 w_cap 加權；95% 區間與「與基準（split = all、TAG_ = 無）差」用玩家層級 Poisson(1) bootstrap，
   所有實驗共用同一組重抽權重；差的區間不含 0 才寫「較佳／較差」，否則「無顯著差異」（SPEC 8.2）。
-- 信心分數（evaluate 之後才有）：共同樣本中（維持現狀的葉子不計入），落在信心高／中／低／無法比較葉子的決策點佔比
-  （w_cap 加權），分數 = 100 × (高佔比 + 0.5 × 中佔比)；原始葉子與合併後各算一次（CONF_POINTS）。
+- 中高葉子佔比（evaluate 之後才有）：合併相近建議後的葉子中，信心中或高的片數 ÷ 全部片數（含低、無法比較、維持現狀；
+  每片葉子一樣重），另列各信心等級的片數。
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from feel_engine.evaluation.labels import KEEP_CURRENT, NOT_COMPARABLE
 from feel_engine.paths import RunPaths
 
 log = logging.getLogger("feel_engine.evaluation.compare")
@@ -26,8 +27,8 @@ log = logging.getLogger("feel_engine.evaluation.compare")
 PLAYER = "member_account"
 KEY = [PLAYER, "spin_ts"]
 BASELINE = ("all", "none")
-CONF_POINTS = {"高": 1.0, "中": 0.5, "低": 0.0, "無法比較": 0.0}   # 信心分數的給分（依據見 SPEC 8.2）；維持現狀的葉子不計入
-CONF_LEVELS = tuple(CONF_POINTS)
+CONF_LEVELS = ("高", "中", "低", NOT_COMPARABLE, KEEP_CURRENT)      # 實驗比較列出的信心等級（片數）
+TRUSTED = ("高", "中")                                              # 中高葉子佔比的分子（SPEC 8.2）
 
 
 def tag_label(tags: str) -> str:
@@ -113,22 +114,13 @@ def compare_auc(preds: dict[tuple[str, str], pd.DataFrame], n_reps: int, seed: i
             "common": common}
 
 
-def confidence_summary(rows: pd.DataFrame, conf: dict) -> dict:
-    """rows：某實驗在共同樣本上的預測（葉子、w）；conf：leaf_confidence.json。
-    回傳 {orig／merged: {share: 高／中／低／無法比較的決策點佔比（w 加權，合計 1）, score: 0–100}}；找不到信心的葉子當無法比較。
-    維持現狀（現行分派讓大家幾乎都是同一版本）的葉子不計入；全部都是維持現狀時 share 為空、score 為 NaN。"""
-    w = rows["w"].to_numpy(dtype=float)
-    views = {"orig": rows["葉子"].map(conf["orig"]),
-             "merged": rows["葉子"].map(conf["merge_map"]).map(conf["merged"])}
-    out = {}
-    for view, level in views.items():
-        level = level.fillna("無法比較").to_numpy()
-        scored = np.isin(level, CONF_LEVELS)
-        total = w[scored].sum()
-        share = {lv: float(w[level == lv].sum() / total) if total > 0 else float("nan") for lv in CONF_LEVELS}
-        out[view] = {"share": share,
-                     "score": 100 * sum(CONF_POINTS[lv] * share[lv] for lv in CONF_LEVELS) if total > 0 else float("nan")}
-    return out
+def confidence_summary(conf: dict) -> dict:
+    """conf：leaf_confidence.json。以合併相近建議後的葉子（simple）回傳
+    {n_leaves: 葉子片數, counts: 各信心等級的片數（維持現狀_X 併成維持現狀）, ratio: 信心中或高的片數 ÷ 全部片數（沒有葉子 → None）}。"""
+    levels = [KEEP_CURRENT if str(c).startswith(KEEP_CURRENT) else c for c in conf["simple"].values()]
+    counts = {lv: levels.count(lv) for lv in CONF_LEVELS}
+    n = len(levels)
+    return {"n_leaves": n, "counts": counts, "ratio": sum(counts[lv] for lv in TRUSTED) / n if n else None}
 
 
 def load_confidence(rp: RunPaths, key: tuple[str, str]) -> dict | None:
@@ -140,7 +132,7 @@ def load_confidence(rp: RunPaths, key: tuple[str, str]) -> dict | None:
 
 
 def summary_data(rp: RunPaths, cfg: dict, mcfg: dict) -> dict | None:
-    """實驗比較的內容（summary.json）：每個實驗的 AUC 與區間、與基準的差與判定、信心分數；共同樣本大小、run 的期間。
+    """實驗比較的內容（summary.json）：每個實驗的 AUC 與區間、與基準的差與判定、中高葉子佔比；共同樣本大小、run 的期間。
     沒有任何 valid_predictions.parquet → None。"""
     order = [(e["split"], e["tags"]) for e in mcfg.get("experiments") or []]
     preds = load_predictions(rp, order)
@@ -159,7 +151,7 @@ def summary_data(rp: RunPaths, cfg: dict, mcfg: dict) -> dict | None:
             "no": int(r["#"]), "split": r["split"], "tags": r["tags"], "label": r["實驗"], "listed": bool(r["在清單"]),
             "auc": float(r["AUC"]), "auc_lo": float(r["AUC_lo"]), "auc_hi": float(r["AUC_hi"]),
             "diff": nan(r["− 基準"]), "diff_lo": nan(r["− 基準_lo"]), "diff_hi": nan(r["− 基準_hi"]), "verdict": r["判定"],
-            "conf": None if c is None else confidence_summary(preds[k].set_index(KEY).loc[res["common"]].reset_index(), c)})
+            "conf": None if c is None else confidence_summary(c)})
     base = m.loc[(m["split"] == BASELINE[0]) & (m["tags"] == BASELINE[1]), "AUC"]
     keys = ("agent_code", "currency", "game_id", "train_start", "train_end", "valid_start", "valid_end")
     return {"experiments": experiments, "missing": [exp_label(k) for k in order if k not in preds],

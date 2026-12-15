@@ -13,7 +13,7 @@
 | `STATUS.md`（本機，不在 repo） | 目前狀態（設定檔記不到的：結果資料夾、快取範圍）與待確認事項 |
 | `.claude/agents/feel-trainer.md` | 體感模組的防洩漏紅線、解讀原則、資料檢查 |
 | `.claude/agents/sql.md` | SQL 規範；寫或審 SQL 前先讀 |
-| `report/README.md`（本機） | 頁面與交付檔 |
+| `reporter/README.md`（本機） | 頁面與交付檔 |
 
 寫文件時：只寫現況，不加日期變更註記；確認的事項直接併入內文，不另立「已確認」；不抄 `config.yaml`、`model.yaml` 的數值；只寫現在存在的檔案與資料夾。
 
@@ -30,6 +30,6 @@
 - 改動一律成套：SPEC ＋ 程式 ＋ 測試 ＋ `test.ipynb`／報告，最後回報實際驗證結果（測試數、檢查數、重建後數值是否不變）。
 - 結果檔不刪除：不再使用的移到 `result／output/{agent_code}_{currency}_{game_id}/delete/`；覆寫前先看目標。
 - 上線版本封存在 `release/`（結構見 SPEC 第 2 節）：已存在的版本資料夾不修改、不刪除；新的一版另開資料夾，封存後依該資料夾 `README.md` 的步驟在別處重跑驗證。
-- `report/` 與 `STATUS.md` 只在本機、不推 GitHub；repo 是公開的，程式註解與文件不放玩家帳號。
+- `reporter/` 與 `STATUS.md` 只在本機、不推 GitHub；repo 是公開的，程式註解與文件不放玩家帳號。
 - 程式、SQL、notebook 中不得出現破壞性 SQL 語句（`DROP`／`DELETE`／`TRUNCATE`／`ALTER`）。
 - commit、push 只在使用者要求時做，直接推 `main`。

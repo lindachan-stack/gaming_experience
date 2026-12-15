@@ -46,13 +46,13 @@ def test_bundle_round_trip_keeps_tables_nodes_and_five_result(tmp_path):
 
 
 def test_algorithm_package_does_not_import_page_or_report_code():
-    """演算法只寫資料檔：feel_engine 不 import report（本機的頁面與交付程式），也不再有 feel_engine.html。"""
+    """演算法只寫資料檔：feel_engine 不 import reporter（本機的頁面與交付程式），也不再有 feel_engine.html。"""
     bad = []
     for path in PACKAGE.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = ([a.name for a in node.names] if isinstance(node, ast.Import)
                      else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
             bad += [f"{path.relative_to(PACKAGE)}: {n}" for n in names
-                    if n == "report" or n.startswith(("report.", "feel_engine.html", "feel_engine.deliver"))]
+                    if n == "reporter" or n.startswith(("reporter.", "feel_engine.html", "feel_engine.deliver"))]
     assert bad == []
     assert not (PACKAGE / "html").exists() and not (PACKAGE / "deliver").exists()

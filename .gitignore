@@ -27,7 +27,10 @@ logs/
 *.log
 
 # 本機的報告與交付程式（頁面、交付檔；暫時不推）
-report/
+reporter/
+
+# 本機的快層分層比較（model.yaml 的 fast_tags；暫時不推）
+fast_tags/
 
 # 本機的目前狀態與待確認事項（只在本機維護）
 STATUS.md

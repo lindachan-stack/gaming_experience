@@ -11,9 +11,10 @@
   output/{key}/_build_tmp/                    build 中的暫存（分桶、讀取範圍起點前最後一個付費手）；build 結束即刪
   {run} = {key}/train_{起}-{迄}_valid_{起}[-{迄}]（例：TCG_PHP_22071/train_20260831-20260913_valid_20260921-20260927）
   output/{run}/model/              各實驗的樹結構（tree_rules.json）、驗證期間預測、evaluate 的信心、補位與評估結果（evaluation/）
-  output/{run}/summary.json        實驗比較：AUC ＋ 信心分數（run、evaluate、compare 更新）
+  output/{run}/summary.json        實驗比較：AUC ＋ 中高葉子佔比（run、evaluate、compare 更新）
   output/{run}/state_debug/        build 時隨機 5 位玩家的完整逐手狀態
-  result/{run}/build/              build 報告
+  result/{key}/fast_slow/train_…/  給人看的成果（快層＋慢層的實驗）：build/ build 報告；頁面與交付檔由本機 reporter/ 寫入
+  result/{key}/fast/train_…/       快層分層（本機 fast_tags/）的頁面
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ BET_RECORDS_ROOT = DATA_DIR / "bet_records"
 TAG_ROOT = DATA_DIR / "tags"
 OUTPUT_ROOT = PROJECT_ROOT / "output"
 RESULT_ROOT = PROJECT_ROOT / "result"
+RESULT_GROUP = "fast_slow"          # result/{key}/ 底下：fast_slow = 快層＋慢層的實驗（本程式）；fast = 快層分層（本機 fast_tags/）
 
 
 def bet_records_dir(agent_code: str, game_id: str) -> Path:
@@ -101,13 +103,15 @@ class RunPaths:
 
     @property
     def result_dir(self) -> Path:
-        return RESULT_ROOT / self.name
+        """result/{key}/fast_slow/train_…_valid_…/（output 是 output/{run}/）。"""
+        key, rest = self.name.split("/", 1)
+        return RESULT_ROOT / key / RESULT_GROUP / rest
 
     @property
     def state_debug(self) -> Path:
         return self.output_dir / "state_debug"
 
-    # result/{run}/build/
+    # result/{key}/fast_slow/train_…/build/
     @property
     def build_dir(self) -> Path:
         return self.result_dir / "build"
@@ -132,7 +136,7 @@ class RunPaths:
         return self.model_dir(split, tags) / "valid_predictions.parquet"
 
     def leaf_confidence(self, split: str, tags: str) -> Path:
-        """evaluate 寫入：每片葉子的信心（原始、合併後）與合併對照，供 summary.json 算信心分數。"""
+        """evaluate 寫入：每片葉子的信心（原始、合併後）與合併對照，供 summary.json 算中高葉子佔比。"""
         return self.model_dir(split, tags) / "leaf_confidence.json"
 
     def five_feelings(self, split: str, tags: str, mode: str = "") -> Path:

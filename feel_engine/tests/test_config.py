@@ -56,3 +56,11 @@ def test_experiment_paths_stem_and_evaluation_dir():
     assert rp.stem("lifecycle", "none") == "lifecycle_tag_none"
     assert rp.five_feelings("lifecycle", "none", "2") == rp.model_dir("lifecycle", "none") / "five_feelings_2.json"
     assert rp.evaluation_dir("lifecycle", "none") == rp.model_dir("lifecycle", "none") / "evaluation"
+
+
+def test_result_dir_is_grouped_under_fast_slow():
+    """output 是 output/{run}/；給人看的成果放 result/{key}/fast_slow/train_…/（result/{key}/fast/ 留給本機 fast_tags/）。"""
+    rp = paths.run_paths("TCG_PHP_22071/train_a_valid_b")
+    assert rp.output_dir == paths.OUTPUT_ROOT / "TCG_PHP_22071" / "train_a_valid_b"
+    assert rp.result_dir == paths.RESULT_ROOT / "TCG_PHP_22071" / "fast_slow" / "train_a_valid_b"
+    assert rp.build_dir == rp.result_dir / "build"

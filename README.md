@@ -1,6 +1,6 @@
 # 體感模組（feel_engine）
 
-依 `SPEC.md` 從注單（bet_records）與週標籤建立決策點樣本，訓練「20 手內是否離場」的決策樹，並評估每片葉子在各遊戲版本下的留存。`feel_engine` 只寫資料檔（JSON／parquet）；給人看的頁面與交付檔由本機的 `report/` 產生（不在 repo）。定義、目錄結構與測試規則見 `SPEC.md`，目前狀態與待確認事項在本機的 `STATUS.md`；本文件只列指令與結果位置。
+依 `SPEC.md` 從注單（bet_records）與週標籤建立決策點樣本，訓練「20 手內是否離場」的決策樹，並評估每片葉子在各遊戲版本下的留存。`feel_engine` 只寫資料檔（JSON／parquet）；給人看的頁面與交付檔由本機的 `reporter/` 產生（不在 repo）。定義、目錄結構與測試規則見 `SPEC.md`，目前狀態與待確認事項在本機的 `STATUS.md`；本文件只列指令與結果位置。
 
 - **`{run}`**：結果資料夾 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`，例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/`。
 
@@ -12,7 +12,7 @@
 ## 最常用：一次跑完實驗
 
 ```bash
-bash run_experiments.sh            # 清掉舊結果 → 跑 model.yaml 的實驗清單 → 每個實驗的評估結果 ＋ summary.json（有 report/ 時再產生頁面）
+bash run_experiments.sh            # 清掉舊結果 → 跑 model.yaml 的實驗清單 → 每個實驗的評估結果 ＋ summary.json（有 reporter/ 時再產生頁面）
 bash run_experiments.sh --build    # 先 build 再跑（改了 config.yaml 的日期、Y、權重、特徵設定時）
 MODEL_CONFIG=feel_engine/config/my_model.yaml bash run_experiments.sh   # 換一份特徵與實驗設定檔
 ```
@@ -36,7 +36,7 @@ python data_loading/tag_loader.py --start 2026-09-28 --end 2026-10-05          #
 | `python -m feel_engine.cli run --clean` | 清掉舊結果後，跑 `model.yaml` 的 `experiments` 全部（訓練期間長樹、驗證期間預測），並更新 summary.json |
 | `python -m feel_engine.cli run --split value --tags none` | 只跑指定的實驗（可逗號分隔，跑所有組合）；不清其他結果 |
 | `python -m feel_engine.cli run --model-config my.yaml` | 用另一份特徵與實驗設定檔 |
-| `python -m feel_engine.cli evaluate` | 每片葉子 × 版本的留存率、信心與補位，每個實驗寫一份評估結果（`evaluation/`），並在 summary.json 加入信心分數（需先 `run`；`run` 之後 dataset 重建過、`regroup` 或 `model.yaml` 的欄位改過會要求重跑 `run`） |
+| `python -m feel_engine.cli evaluate` | 每片葉子 × 版本的留存率、信心與補位，每個實驗寫一份評估結果（`evaluation/`），並在 summary.json 加入中高葉子佔比（需先 `run`；`run` 之後 dataset 重建過、`regroup` 或 `model.yaml` 的欄位改過會要求重跑 `run`） |
 | `python -m feel_engine.cli compare` | 只重做 `summary.json` |
 | `python -m feel_engine.cli --help`、`run --help` | 列出子指令與參數 |
 
@@ -49,13 +49,13 @@ python data_loading/tag_loader.py --start 2026-09-28 --end 2026-10-05          #
 
 | 路徑 | 內容 |
 |---|---|
-| `output/{run}/summary.json` | **實驗比較**：各實驗的 AUC（95% 區間、與基準 all／無的差距）與信心分數 |
+| `output/{run}/summary.json` | **實驗比較**：各實驗的 AUC（95% 區間、與基準 all／無的差距）與中高葉子佔比 |
 | `output/{run}/model/{split}/tag_{tags}/` | 每個實驗：`tree_rules.json`、`valid_predictions.parquet`、`leaf_confidence.json`、`five_feelings.json`、`five_feelings_2.json`、`evaluation/`（三種葉子的統計、合併節點、補位） |
 | `output/TCG_PHP_22071/dataset/` | 逐日 dataset：`{日期}.parquet`（決策點）、`{日期}.json`（指紋、逐日統計）、`builds/`（每次 build 的紀錄） |
-| `result/{run}/build/` | 資料檢查與 build 報告 |
+| `result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/build/` | 資料檢查與 build 報告（`fast_slow` = 快層＋慢層的實驗） |
 | `release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/` | 上線版本封存（本機）：重現步驟在該資料夾的 `README.md` |
 
-頁面（`result/{run}/summary.html`、每個實驗一頁）與交付檔（`result/{run}/deliver/`）由本機的 `report/` 產生。
+頁面（`result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/summary.html`、每個實驗一頁）與交付檔（同一個資料夾的 `deliver/`）由本機的 `reporter/` 產生。`model.yaml` 的 `fast_tags`（快層分層的決策樹比較）由本機的 `fast_tags/` 執行（`python -m fast_tags.cli all`），結果在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/{agent_code}_{currency}_{game_id}/fast/train_…/`。
 
 ## 檢查程式與資料
 

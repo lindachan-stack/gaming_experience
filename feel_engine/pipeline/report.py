@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""build 階段的報告：result/{run}/build/ 下的 data_quality_report.md（第 12 節）與 build_report.md（5.4、5.5、6、7、8.1）。"""
+"""build 階段的報告：result/{key}/fast_slow/train_…/build/ 下的 data_quality_report.md（第 12 節）與 build_report.md（5.4、5.5、6、7、8.1）。"""
 from __future__ import annotations
 
 from collections import Counter

@@ -75,24 +75,22 @@ def test_load_predictions_follows_experiment_order(tmp_path):
     assert bool(got[("all", "extra")]["_listed"].iloc[0]) is False
 
 
-def test_confidence_summary_scores_high_full_and_medium_half():
+def test_confidence_summary_is_share_of_medium_or_high_leaves_after_similar_merge():
+    """信心 = 合併相近建議後（simple），信心中或高的葉子片數 ÷ 全部葉子片數；每片葉子一樣重，不看原始或只合併無法比較的葉子。"""
     from feel_engine.evaluation.compare import confidence_summary
 
-    rows = pd.DataFrame({"葉子": ["t/L1", "t/L2", "t/L3", "t/L4"], "w": [1.0, 1.0, 1.0, 1.0]})
-    conf = {"orig": {"t/L1": "高", "t/L2": "中", "t/L3": "低"},          # L4 沒有信心 → 當無法比較
-            "merged": {"t/L1": "高", "t/L2–L4": "中"},
-            "merge_map": {"t/L1": "t/L1", "t/L2": "t/L2–L4", "t/L3": "t/L2–L4", "t/L4": "t/L2–L4"}}
-    got = confidence_summary(rows, conf)
-    assert got["orig"]["share"] == {"高": 0.25, "中": 0.25, "低": 0.25, "無法比較": 0.25}
-    assert got["orig"]["score"] == pytest.approx(37.5) and got["merged"]["score"] == pytest.approx(25 + 0.5 * 75)
+    conf = {"orig": {f"t/L{i}": "低" for i in range(1, 6)},
+            "merged": {f"t/L{i}": "低" for i in range(1, 6)},
+            "simple": {"t/L1": "高", "t/L2–L3": "中", "t/L4": "低", "t/L5": "無法比較", "u/L1": "中"}}
+    got = confidence_summary(conf)
+    assert got["n_leaves"] == 5
+    assert got["counts"] == {"高": 1, "中": 2, "低": 1, "無法比較": 1, "維持現狀": 0}
+    assert got["ratio"] == pytest.approx(3 / 5)
 
 
-def test_keep_current_leaves_are_left_out_of_the_score():
+def test_keep_current_leaves_count_in_total_but_not_as_medium_or_high():
     from feel_engine.evaluation.compare import confidence_summary
 
-    rows = pd.DataFrame({"葉子": ["t/L1", "t/L2"], "w": [1.0, 3.0]})
-    conf = {"orig": {"t/L1": "高", "t/L2": "維持現狀"}, "merged": {"t/L1": "高", "t/L2": "維持現狀"},
-            "merge_map": {"t/L1": "t/L1", "t/L2": "t/L2"}}
-    got = confidence_summary(rows, conf)["orig"]
-    assert got["share"] == {"高": 1.0, "中": 0.0, "低": 0.0, "無法比較": 0.0} and got["score"] == pytest.approx(100)   # 沿用現行不計入
-    assert np.isnan(confidence_summary(rows.iloc[[1]], conf)["orig"]["score"])      # 全部維持現狀 → 不給分
+    got = confidence_summary({"simple": {"t/L1": "高", "t/L2": "維持現狀_22071_1.0.0_0"}})
+    assert got["counts"] == {"高": 1, "中": 0, "低": 0, "無法比較": 0, "維持現狀": 1} and got["ratio"] == pytest.approx(0.5)
+    assert confidence_summary({"simple": {}})["ratio"] is None                      # 沒有葉子 → 不給比例

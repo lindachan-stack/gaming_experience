@@ -14,7 +14,7 @@
 - 逐手狀態與 Y 必須在完整逐手序列上算完，之後才能挑決策點、加權；之後只能篩選列或附加欄位，不得平移或重算（5.0）。
 - 不計算模組賠率表，模組 RTP 只用設計值；不使用現有分派規則。
 - 待確認事項與目前狀態記在本機的 `STATUS.md`（不在 repo）；定案前照本文件的現行做法。
-- Python 3.11、polars、scikit-learn、pyyaml、pyarrow；固定隨機種子。`feel_engine` 只寫資料檔（JSON／parquet），不產生頁面；給人看的頁面與交付檔由本機的 `report/` 讀這些資料檔產生（不在 repo）。
+- Python 3.11、polars、scikit-learn、pyyaml、pyarrow；固定隨機種子。`feel_engine` 只寫資料檔（JSON／parquet），不產生頁面；給人看的頁面與交付檔由本機的 `reporter/` 讀這些資料檔產生（不在 repo）。
 
 ### 0.1 定義
 
@@ -34,7 +34,7 @@
 | 每份資料只存一份 | 注單與標籤快取的資料夾不含日期，延伸期間只補抓缺的日子；dataset 依 `session_date` 一天一檔，所有 run 共用，build 只建還沒有（或已過期）的日子；分桶是 build 中的暫存，結束即刪 |
 | 訓練期間／驗證期間 | 時間外驗證：session 起點落在 `train_start`～`train_end` 的決策點訓練決策樹，`valid_start`～`valid_end`（須晚於 `train_end`，中間可以空幾天）的決策點評估 AUC 與葉子 × arm。同一玩家可同時出現在訓練與驗證，同一個 session 不會 |
 | 決策點歸屬日 | session 起點的美東日期（`session_date`）。跨午夜的 session 整段歸起點那天，所以訓練與驗證交界的 session 歸訓練。午夜後決策點的日水池特徵仍依遊戲端 0 點重置 |
-| 輸出路徑 `{run}` | `output／result` 底下的 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`（驗證只有一天時只寫一個日期），例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/` |
+| 輸出路徑 `{run}` | `output` 底下的 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`（驗證只有一天時只寫一個日期），例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/`；給人看的成果放 `result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/`（`fast_slow` = 快層＋慢層的實驗，`fast` 給本機 `fast_tags/` 的快層分層） |
 | dataset 欄位順序 | 索引（`member_account`、`spin_ts`、`session_date`、`session_id`、`session_spin_idx`、`week_index`）→ 遊戲版本（`game_version`、`arm`、`arm_ratio`）→ 快層 `GP_` → 快層 `SY_` → 快層 `NGP_` → 慢層 `TAG_` → 分群 `SEG_` → Y／權重（`churnNext20`、`w_cap`）。`session_id` = `session_date` 的 yyyymmdd × 1000 ＋ 該玩家當天第幾個 session |
 
 ---
@@ -64,7 +64,7 @@ gaming_experience/
 ├── SPEC.md
 ├── CLAUDE.md                         # Claude Code 的專案指引：文件分工、工作原則
 ├── README.md                         # 指令與結果位置速查
-├── run_experiments.sh                # 一次跑完實驗（run --clean → evaluate；有 report/ 時再產生頁面）
+├── run_experiments.sh                # 一次跑完實驗（run --clean → evaluate；有 reporter/ 時再產生頁面）
 ├── db_manager.py                     # DB 連線
 ├── data_loading/                     # 抓資料：唯一連 DB 的程式，寫入 data/
 │   ├── bet_records_loader.py
@@ -106,19 +106,23 @@ gaming_experience/
 │       ├── model/{split}/tag_{tags}/ # tree_rules.json、valid_predictions.parquet、leaf_confidence.json、five_feelings*.json、evaluation/
 │       ├── summary.json              # 實驗比較：AUC ＋ 信心（8.2）
 │       └── state_debug/              # build 時隨機 5 位玩家的完整逐手狀態
-├── result/{run}/                     # 給人看的成果
-│   └── build/                        # data_quality_report.md、build_report.md
+├── result/{agent_code}_{currency}_{game_id}/   # 給人看的成果
+│   ├── fast_slow/train_…_valid_…/   # 快層＋慢層的實驗（本程式）
+│   │   └── build/                    # data_quality_report.md、build_report.md
+│   └── fast/train_…_valid_…/        # 快層分層（本機 fast_tags/）的頁面
 └── release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/   # 上線版本封存（本機，不在 repo；封存後不動）
     ├── README.md                     # 識別資訊（commit、build_id、dataset 簽章）、重現步驟、驗證紀錄
     ├── SHA256SUMS                    # 全部檔案的指紋
     ├── env/                          # Python 版本、套件清單、Chrome 版本、git commit 與未 commit 的檔案
-    └── project/                      # 可直接重跑的專案：程式（含 report/）、注單與標籤的 manifest、交付補值用的標籤週、
-                                      #   本 run 的逐日 dataset 與 build 紀錄、output/{run}、result/{run}（含交付檔）
+    └── project/                      # 可直接重跑的專案：程式（含 reporter/）、注單與標籤的 manifest、交付補值用的標籤週、
+                                      #   本 run 的逐日 dataset 與 build 紀錄、output/{run}、result 的本 run 資料夾（含交付檔）
 ```
 
 上線版本切在逐日 dataset 封存：dataset 之前依賴資料庫（可能重抓、標籤表會補），之後由程式、設定、環境決定。原始注單不封存，只存 manifest（列數），重抓後列數相符才是同一份資料。
 
-頁面（`result/{run}/summary.html`、每個實驗一頁）與交付檔（`result/{run}/deliver/`）由本機的 `report/` 產生，說明在 `report/README.md`。指令（抓資料、build、run、evaluate、compare）與參數見 `README.md`。
+頁面（`result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/summary.html`、每個實驗一頁）與交付檔（同一個資料夾的 `deliver/`）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。指令（抓資料、build、run、evaluate、compare）與參數見 `README.md`。
+
+`model.yaml` 的 `fast_tags`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_engine` 不讀，由本機的 `fast_tags/` 執行，輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/{agent_code}_{currency}_{game_id}/fast/train_…/`，說明在 `fast_tags/README.md`。
 
 - 所有實驗共用同一份逐日 dataset，結果可直接比較。
 - 實驗 = split × tags，清單與順序在 `model.yaml` 的 `experiments`（實驗比較依此排序）：
@@ -363,12 +367,11 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 
 ### 8.2 實驗比較（AUC ＋ 信心）
 
-`run` 結束時（或 `compare`）讀所有已跑過的 `valid_predictions.parquet`，依 `model.yaml` 的 `experiments` 排序（清單外的附在最後並標示），輸出 `output/{run}/summary.json`（每個實驗的 AUC 與區間、與基準的差與判定、信心分數、共同樣本大小）；`evaluate` 結束時再重做一次，加入信心分數。不放留存率（避免被誤用）。
+`run` 結束時（或 `compare`）讀所有已跑過的 `valid_predictions.parquet`，依 `model.yaml` 的 `experiments` 排序（清單外的附在最後並標示），輸出 `output/{run}/summary.json`（每個實驗的 AUC 與區間、與基準的差與判定、中高葉子佔比、共同樣本大小）；`evaluate` 結束時再重做一次，加入中高葉子佔比。不放留存率（避免被誤用）。
 
-- 共同樣本：每個實驗都有預測的驗證期間決策點（value 只建模低／中／高 → 共同樣本 = 這三群），AUC 與信心都在同一批決策點上計算。
+- 共同樣本：每個實驗都有預測的驗證期間決策點（value 只建模低／中／高 → 共同樣本 = 這三群），AUC 在同一批決策點上計算。
 - **AUC**：以 `w_cap` 加權，只看分不分得出誰會離開。95% 區間與「與基準 all／無的差」用玩家層級 Poisson(1) bootstrap `bootstrap_reps` 次，所有實驗同一組重抽權重；差的 95% 區間不含 0 才寫「較佳／較差」，否則「無顯著差異」。
-- **信心分數（0–100）** = 100 × (高佔比 ＋ 0.5 × 中佔比)。佔比 = 共同樣本中落在該信心等級葉子的決策點比例（`w_cap` 加權），維持現狀的葉子不計入；代表可以選版本的決策點中，多少能拿到可信的建議。以合併無法比較後的葉子計算（9.2）；尚未 evaluate（`leaf_confidence.json` 比預測舊）或全部都是維持現狀時不給分。
-- 給分：高 1（建議可直接採用）、中 0.5（可用但價值有限）、低與無法比較 0；維持現狀不計入（沒有別的版本可比，不算信心不足）。信心等級的定義見 9.2。
+- **中高葉子佔比** = 信心中或高的葉子片數 ÷ 全部葉子片數（含低、無法比較、維持現狀），每片葉子一樣重、不看決策點多寡；另列各信心等級的片數。以合併相近建議後的葉子計算（9.2，不含 9.4 的補位）；尚未 evaluate（`leaf_confidence.json` 比預測舊）時不給。中、高 = 最佳版本平衡，建議可用；信心等級的定義見 9.2。
 - AUC 看分不分得出誰會離開，信心看版本建議可不可信；兩者都高的實驗最值得採用。
 
 ---
@@ -406,7 +409,7 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 - **合併相近建議**：接著由下往上，同一個上層節點底下的兩片葉子建議相同版本（高／中／低 → 最高留存 arm；維持現狀 → 最多的 arm；無法比較不併）就合併，可一路往上；建議不同但都不是高信心的，只在這棵樹仍超過 `similar_merge_over_leaves` 片時合併。合併後重算再合併，直到不再變化（最多 10 輪）。
 - 兩種合併都只影響版本建議，決策樹與 AUC 不變。
 - bootstrap：先聚合成「玩家 × 葉子 × arm」的加總（稀疏矩陣），每次給每位玩家一個 Poisson(1) 權重，以矩陣運算算完（W 固定）。
-- 輸出（`output/{run}/model/{split}/tag_{tags}/`）：`leaf_confidence.json`（每片葉子的信心與合併對照，供 summary.json 算信心分數；`simple_nodes`、`simple_best` = 合併相近建議後的葉子節點與每片葉子的建議版本、信心、建議與次高版本的加權留存率）；`evaluation/`（三種葉子的葉子 × arm 統計、95% 區間、兩次合併的節點、補位結果；`evaluation/bundle.py`）。
+- 輸出（`output/{run}/model/{split}/tag_{tags}/`）：`leaf_confidence.json`（每片葉子的信心與合併對照，供 summary.json 算中高葉子佔比；`simple_nodes`、`simple_best` = 合併相近建議後的葉子節點與每片葉子的建議版本、信心、建議與次高版本的加權留存率）；`evaluation/`（三種葉子的葉子 × arm 統計、95% 區間、兩次合併的節點、補位結果；`evaluation/bundle.py`）。
 
 ### 9.3 驗收範例
 
@@ -439,7 +442,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 
 ### 9.5 交付檔
 
-交付檔（規則檔、走樹函式、標籤資料、報告）由本機的 `report/` 產生，說明在 `report/README.md`。`feel_engine` 提供的欄位：`tree_rules.json` 內部節點的 `split`（X 欄位、類型、原欄位、類別、完整精度門檻）、`leaf_confidence.json` 的 `simple_nodes` 與 `simple_best`、`five_feelings*.json` 補位的 `rules`。
+交付檔（規則檔、走樹函式、標籤資料、報告）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。`feel_engine` 提供的欄位：`tree_rules.json` 內部節點的 `split`（X 欄位、類型、原欄位、類別、完整精度門檻）、`leaf_confidence.json` 的 `simple_nodes` 與 `simple_best`、`five_feelings*.json` 補位的 `rules`。
 
 ---
 
@@ -600,7 +603,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 - 加權 AUC（大量同分）= sklearn `roc_auc_score`；bootstrap 依玩家重抽權重。
 - 共同樣本 = 每個實驗都有預測的決策點；相同模型的 AUC 差距 = 0、判定「無顯著差異」；基準本身標「基準」。
 - 判定（較佳／較差／無顯著差異）。
-- 信心分數：高 1 分、中 0.5 分、低與無法比較 0 分，依決策點權重加總；維持現狀的葉子不計入（全部維持現狀時不給分）；找不到信心的葉子當無法比較；合併後依合併對照算。
+- 中高葉子佔比：合併相近建議後的葉子（`simple`）中，中或高的片數 ÷ 全部片數；維持現狀計入分母、不算中高；`維持現狀_X` 併成維持現狀計片數；沒有葉子時不給。
 
 ### 13.4 `test_evaluate.py`
 
@@ -618,11 +621,11 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 
 ### 13.5 `test_config.py`、`test_bundle.py`
 
-- `config.yaml`：`train_start` ≤ `train_end` < `valid_start` ≤ `valid_end`；快取與輸出資料夾由 `agent_code`／`currency`／`game_id` 決定（不含日期）；舊鍵名 `merchant`、`game` 報錯（要改成資料來源的名稱）；舊的 `analysis_date`、`train_date`、`bet_records_dir`、`tag_dir` 報錯；輸出路徑 = `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]`。
+- `config.yaml`：`train_start` ≤ `train_end` < `valid_start` ≤ `valid_end`；快取與輸出資料夾由 `agent_code`／`currency`／`game_id` 決定（不含日期）；舊鍵名 `merchant`、`game` 報錯（要改成資料來源的名稱）；舊的 `analysis_date`、`train_date`、`bet_records_dir`、`tag_dir` 報錯；輸出路徑 = `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]`；`output` 直接放 `{run}`，`result` 放在 `{agent_code}_{currency}_{game_id}/fast_slow/` 底下。
 - 評估結果（`evaluation/`）寫入再讀回不變（表格、合併節點、補位結果）；`feel_engine` 不 import 產生頁面的程式（`report`）。
 
 ### 13.6 其他
 
 - `test_five.py`：9.4 的子規則、挑位置與各補位選項。
 - `test_cli.py`：evaluate 只讀驗證期間的日子；run 讀訓練期間與驗證期間；讀入時套用 `regroup`。
-- 頁面與交付檔的測試在 `report/tests/`（本機）。
+- 頁面與交付檔的測試在 `reporter/tests/`（本機）。

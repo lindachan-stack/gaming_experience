@@ -21,10 +21,10 @@ data_loading/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；
 → output/{agent_code}_{currency}_{game_id}/dataset/{日期}.parquet（一天一檔，所有 run 共用；pipeline/store.py 判斷缺／過期）
 → run：modeling/model.py 決策樹（訓練期間長樹、驗證期間預測）→ output/{run}/model/{split}/tag_{tags}/
 → evaluate：evaluation/（propensity → leaf_eval → merge → five → evaluate 主流程）→ output/{run}/model/{split}/tag_{tags}/evaluation/
-→ 實驗比較（AUC ＋ 信心分數）→ output/{run}/summary.json（run、evaluate 結束自動更新）
+→ 實驗比較（AUC ＋ 中高葉子佔比）→ output/{run}/summary.json（run、evaluate 結束自動更新）
 ```
 
-feel_engine 只寫資料檔；頁面與交付檔由本機的 `report/` 產生（不在 repo，見 `report/README.md`），feel_engine 不得 import report。指令與參數見 `README.md`（在專案根目錄執行）。
+feel_engine 只寫資料檔；頁面與交付檔由本機的 `reporter/` 產生（不在 repo，見 `reporter/README.md`），feel_engine 不得 import reporter。指令與參數見 `README.md`（在專案根目錄執行）。
 
 - 環境：conda `game_experience`（polars、scikit-learn、pandas 2.3、nbclient）可跑全部，路徑見 `README.md`。`player_label`（使用者開 notebook 用）是 pandas 3.0、沒有 scikit-learn：字串欄是 Arrow 型別，pandas 物件不能直接丟給 `pl.Series()`，要從 polars 端取值。
 - `feel_engine` 只讀快取，不新增連 DB 的程式。`output/`、`result/` 可重跑產生，但不在 git 裡，覆寫前先確認。
@@ -70,7 +70,7 @@ feel_engine 只寫資料檔；頁面與交付檔由本機的 `report/` 產生（
 ## 七、資料檢查
 
 - 改 build 或特徵後：跑 pytest，再 build（改了 `pipeline/data.py`、`build.py`（含註解）或 build 相關設定，日子會被判為過期、自動重建），再執行 `test.ipynb`（含不經過 build.py、從注單快取獨立重算抽樣玩家的逐欄比對），`game_experience`、`player_label` 兩個環境都要過。
-- **建模前（build 之後、run 之前）看 R8**：`result/{run}/build/data_quality_report.md`，定義見 SPEC 第 12 節。
+- **建模前（build 之後、run 之前）看 R8**：`result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/build/data_quality_report.md`，定義見 SPEC 第 12 節。
   - 每日：每天各體感版本的 hit_rate、RTP，找突然跳動的日子。
   - 每個體感版本：整期的 hit_rate、RTP 與手數佔比，比較版本之間的差異。
   - 付費手與免費手分開看；免費手下注為 0，只看 hit_rate 與贏分。

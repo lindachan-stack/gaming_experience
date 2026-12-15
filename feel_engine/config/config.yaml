@@ -67,7 +67,7 @@ tree:                                # all 樹與分群樹共用
 
 leaf_eval:                           # SPEC 9.1、9.2
   min_n_per_arm: 300                 # 每片葉子 × 每個版本在共同範圍內至少幾筆，才納入比較
-  dominant_share: 0.8                # 可比較的版本不到兩個、且同一版本佔葉子超過此值 → 維持現狀（不計入信心分數、不合併）
+  dominant_share: 0.8                # 可比較的版本不到兩個、且同一版本佔葉子超過此值 → 維持現狀（不算中高葉子、不合併）
   propensity_model: logistic         # logistic = 多項式邏輯迴歸；gbm = 梯度提升樹
   balance_calibration: true          # 葉子內校準：讓各版本加權後的平均狀態對齊共同範圍
   balance_tolerance: 0.1             # 校準目標：各共變數的加權平均與共同範圍相差 ≤ 此值個標準差
