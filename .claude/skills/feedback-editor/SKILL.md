@@ -39,7 +39,7 @@ feedback 的字面內容通常不是要做的事。「這段看不懂」可能�
 
 - 只改 feedback 指到的地方。不順手重構無關程式碼、不順手改格式。
 - 修根本原因，不做暫時性 workaround。
-- 遵循專案既有慣例（見 CLAUDE.md）；SQL 一律先讀 `.claude/agents/sql.md`。
+- 遵循專案既有慣例（見 CLAUDE.md）；SQL 一律先讀 `.claude/agents/sql.md`，查注單另讀 `.claude/agents/bet-records.md`。
 - 文件與註解只描述「現在的規則」，不寫「原本是 X 改成 Y」這類演進過程。
 
 ## 5. 回報

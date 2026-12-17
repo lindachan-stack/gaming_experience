@@ -26,7 +26,7 @@
 | 免費局／Jackpot | `bet_points = 0`，併入同玩家前一個付費手 |
 | BUY 手 | `game_mode = 19`；與一般付費手一樣計算，另以 `SY_isBuyFeature` 標示 |
 | 含 FreeGame 的手 | 付費手 `game_mode` 位元 2（Free）：3 = 一般手中 FreeGame、19 = BUY（必含）；是當手開獎結果，只用來算當手之前的 `GP_dailyRate_FREE_GAME` |
-| 金額單位 | `bet_points`、`prize`、`points`、`last_points` 是實際金額 × 100 的原始值，全程沒有除回去；金額特徵（`SY_bet`、`SY_balance`、`SY_first_balance`）與決策樹門檻同單位（÷ 100 才是 PHP），比值類特徵不受影響 |
+| 金額單位 | `bet_points`、`prize`、`points`、`last_points` 是實際金額 × 100 的原始值，全程沒有除回去；金額特徵（`SY_bet`、`SY_balance`、`SY_first_balance`）與決策樹門檻同單位（÷ 100 才是 PHP），比值類特徵不受影響。暫無匯率計算需求：只讀 `data.currency` 一種幣別，金額不換算 |
 | 倍數區間（`prize / bet`） | NO_WIN：0；TINY：0–1；SMALL：1–7；MEDIUM：7–30；BIG：≥ 30（左閉右開） |
 | 水池週期 | 日：美東 0 點重置（與遊戲端 gamePotSave 一致） |
 | 決策點 | 每個 session 第 0、20、40… 手；Y 窗口 = 之後 20 手，不重疊 |
@@ -67,11 +67,14 @@ gaming_experience/
 ├── run_experiments.sh                # 一次跑完實驗（run --clean → evaluate；有 reporter/ 時再產生頁面）
 ├── db_manager.py                     # DB 連線
 ├── loader/                     # 抓資料：唯一連 DB 的程式，寫入 data/
-│   ├── bet_records_loader.py
-│   └── tag_loader.py
+│   ├── bet_records_loader.py         # 22071 注單逐筆（UTC 日檔）
+│   ├── tag_loader.py                 # 週標籤
+│   ├── level_loader.py               # 玩家等級表：每個當地日（UTC−4）× 玩家的第一版／最後一版、等級門檻；--intervals 產生等級區間表
+│   └── bet_minute_loader.py          # 全部遊戲的玩家 × 分鐘付費下注（UTC 日檔；重建等級用）
 ├── data/                             # 原始快取（刪了要重抓）
 │   ├── bet_records/
 │   ├── tags/
+│   ├── level/                        # SlotLevelPool_level_…（玩家 × 等級：上一級最後時間、本級最後／最早時間）、level_thresholds_…
 │   └── reference/                    # example_gamePotSave.json
 ├── feel_trainer/                      # 程式與設定，不放產出
 │   ├── cli.py                        # 指令入口（python -m feel_trainer.cli）
@@ -96,12 +99,13 @@ gaming_experience/
 │   │   ├── compare.py                # 8.2：實驗比較 summary.json
 │   │   └── evaluate.py               # 主流程：每個實驗一份評估結果
 │   └── tests/
-├── output/{agent_code}_{currency}_{game_id}/      # 中間產物（可重跑產生）
+├── data_modeling/{agent_code}_{currency}_{game_id}/   # 建模樣本：build 從 data/ 算出（可重跑產生）
 │   ├── dataset/                      # 逐日 dataset，所有 run 共用
 │   │   ├── {日期}.parquet            # session_date = 該日的決策點
 │   │   ├── {日期}.json               # 指紋、列數、產生它的 build、逐日統計
 │   │   └── builds/{build_id}.json    # 一次 build：讀取範圍、R1–R7、用到的注單日檔與標籤週
-│   ├── _build_tmp/                   # build 中的暫存（結束即刪）
+│   └── _build_tmp/                   # build 中的暫存（結束即刪）
+├── output/{agent_code}_{currency}_{game_id}/      # 各 run 的模型與評估（可重跑產生）
 │   └── train_…_valid_…/              # = output/{run}/
 │       ├── model/{split}/tag_{tags}/ # tree_rules.json、valid_predictions.parquet、leaf_confidence.json、five_feelings*.json、evaluation/
 │       ├── summary.json              # 實驗比較：AUC ＋ 信心（8.2）
@@ -110,6 +114,7 @@ gaming_experience/
 │   ├── fast_slow/train_…_valid_…/   # 快層＋慢層的實驗（本程式）
 │   │   └── build/                    # data_quality_report.md、build_report.md
 │   └── fast/train_…_valid_…/        # 快層分層（本機 fast_tagger/）的頁面
+├── delete/                           # 不再使用的檔案，保留原本的路徑（本機，不在 repo）
 └── release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/   # 上線版本封存（本機，不在 repo；封存後不動）
     ├── README.md                     # 識別資訊（commit、build_id、dataset 簽章）、重現步驟、驗證紀錄
     ├── SHA256SUMS                    # 全部檔案的指紋
@@ -145,7 +150,7 @@ gaming_experience/
 - 訓練期間兩週，驗證期間只用下一週（一個訓練期間只驗證一週，不另跑其他驗證週）；日期以 `config.yaml` 的 `data` 為準，都在 2026-09-01 之後（`_1` 的發放比例在 09-01 03:00 UTC 改變，不跨這個時間點）。
 - 只跑 `model.yaml` 的實驗（`bash run_experiments.sh`），每個實驗都跑完整的第 9 節（含 9.4 的兩種補位）。
 - 生命週期的流失併入回流（第 7 節）。
-- 不再使用的舊結果移到 `result／output/{agent_code}_{currency}_{game_id}/delete/`（只移動不刪除）。
+- 不再使用的檔案移到專案根目錄的 `delete/`，保留原本的路徑（只移動不刪除）。
 
 ---
 
@@ -628,4 +633,5 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 
 - `test_five.py`：9.4 的子規則、挑位置與各補位選項。
 - `test_cli.py`：evaluate 只讀驗證期間的日子；run 讀訓練期間與驗證期間；讀入時套用 `regroup`。
+- `test_level_intervals.py`：等級區間表（`loader/level_loader.py`）：錨點 10:00:30 的 totalBet 含該分鐘下注、之後一分鐘的下注跨過門檻 → 下一分鐘起升級；錨點之前倒推；沒有錨點的玩家不出現、查詢回 null 且保持順序；錨點互相矛盾時等級不倒退；每個錨點重設偏移。
 - 頁面與交付檔的測試在 `reporter/tests/`（本機）。

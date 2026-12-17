@@ -24,6 +24,10 @@ MODEL_CONFIG=feel_trainer/config/my_model.yaml bash run_experiments.sh   # 換�
 ```bash
 python loader/bet_records_loader.py --start 2026-09-26 --end 2026-09-30   # 注單：UTC 日期 [start, end)
 python loader/tag_loader.py --start 2026-09-28 --end 2026-10-05          # 週標籤：注單日期涵蓋的注單週
+python loader/level_loader.py --start 2026-09-26 --end 2026-10-27        # 玩家等級：當地日（UTC−4）[start, end)，一天約 3 分鐘
+python loader/bet_minute_loader.py --start 2026-09-26 --end 2026-10-27   # 全遊戲分鐘下注：UTC 日期 [start, end)，一次查 7 天
+python loader/level_loader.py --start 2026-09-26 --end 2026-10-27 --intervals   # 等級區間表：用上面兩份快取，不連 DB
+python loader/level_loader.py --start 2026-09-01 --end 2026-10-27 --per-level   # 玩家 × 等級的最早／最後出現時間：整段一次查
 ```
 
 驗證期間最後一天是 D（美東）時，注單要抓到 UTC D + 2 天（隔天 12:00 前結束的 session ＋ 24 小時的 Y）。
@@ -51,7 +55,7 @@ python loader/tag_loader.py --start 2026-09-28 --end 2026-10-05          # 週�
 |---|---|
 | `output/{run}/summary.json` | **實驗比較**：各實驗的 AUC（95% 區間、與基準 all／無的差距）與中高葉子佔比 |
 | `output/{run}/model/{split}/tag_{tags}/` | 每個實驗：`tree_rules.json`、`valid_predictions.parquet`、`leaf_confidence.json`、`five_feelings.json`、`five_feelings_2.json`、`evaluation/`（三種葉子的統計、合併節點、補位） |
-| `output/TCG_PHP_22071/dataset/` | 逐日 dataset：`{日期}.parquet`（決策點）、`{日期}.json`（指紋、逐日統計）、`builds/`（每次 build 的紀錄） |
+| `data_modeling/TCG_PHP_22071/dataset/` | 逐日 dataset：`{日期}.parquet`（決策點）、`{日期}.json`（指紋、逐日統計）、`builds/`（每次 build 的紀錄） |
 | `result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/build/` | 資料檢查與 build 報告（`fast_slow` = 快層＋慢層的實驗） |
 | `release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/` | 上線版本封存（本機）：重現步驟在該資料夾的 `README.md` |
 

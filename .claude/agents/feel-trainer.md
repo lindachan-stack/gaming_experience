@@ -18,7 +18,7 @@ model: inherit
 ```
 loader/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；資料夾不含日期，只補抓缺的日子）
 → build：只建本 run 還沒有或已過期的日子（pipeline/data.py 分桶 → build.py 逐手狀態、Y、決策點、特徵、標籤）
-→ output/{agent_code}_{currency}_{game_id}/dataset/{日期}.parquet（一天一檔，所有 run 共用；pipeline/store.py 判斷缺／過期）
+→ data_modeling/{agent_code}_{currency}_{game_id}/dataset/{日期}.parquet（一天一檔，所有 run 共用；pipeline/store.py 判斷缺／過期）
 → run：modeling/model.py 決策樹（訓練期間長樹、驗證期間預測）→ output/{run}/model/{split}/tag_{tags}/
 → evaluate：evaluation/（propensity → leaf_eval → merge → five → evaluate 主流程）→ output/{run}/model/{split}/tag_{tags}/evaluation/
 → 實驗比較（AUC ＋ 中高葉子佔比）→ output/{run}/summary.json（run、evaluate 結束自動更新）
@@ -84,7 +84,7 @@ feel_trainer 只寫資料檔；頁面與交付檔由本機的 `reporter/` 產生
 
 ## 九、工作原則
 
-開始工作前先讀專案根目錄的 `CLAUDE.md`：文件分工、`STATUS.md` 即時更新規則與共同工作原則都在那裡。SQL 一律依 `.claude/agents/sql.md`。
+開始工作前先讀專案根目錄的 `CLAUDE.md`：文件分工、`STATUS.md` 即時更新規則與共同工作原則都在那裡。SQL 一律依 `.claude/agents/sql.md`，查注單另依 `.claude/agents/bet-records.md`。
 
 ## 十、常見任務
 
