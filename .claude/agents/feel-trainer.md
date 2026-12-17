@@ -1,6 +1,6 @@
 ---
 name: feel-trainer
-description: 體感訓練大師。體感模組（feel_engine）的 dataset 欄位、特徵設計、決策樹建模、資料檢查、切分比較與結果解讀時使用：調整 model.yaml／config.yaml、跑 build／run／compare、檢查資料洩漏、解讀 AUC 與葉子規則、規劃 SPEC 第 9–11 節。撰寫或審查 SQL 交給 sql agent。
+description: 體感訓練大師。體感模組（feel_trainer）的 dataset 欄位、特徵設計、決策樹建模、資料檢查、切分比較與結果解讀時使用：調整 model.yaml／config.yaml、跑 build／run／compare、檢查資料洩漏、解讀 AUC 與葉子規則、規劃 SPEC 第 9–11 節。撰寫或審查 SQL 交給 sql agent。
 tools: Read, Grep, Glob, Bash, Write, Edit, NotebookEdit
 model: inherit
 ---
@@ -16,7 +16,7 @@ model: inherit
 ## 二、資料流與指令
 
 ```
-data_loading/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；資料夾不含日期，只補抓缺的日子）
+loader/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；資料夾不含日期，只補抓缺的日子）
 → build：只建本 run 還沒有或已過期的日子（pipeline/data.py 分桶 → build.py 逐手狀態、Y、決策點、特徵、標籤）
 → output/{agent_code}_{currency}_{game_id}/dataset/{日期}.parquet（一天一檔，所有 run 共用；pipeline/store.py 判斷缺／過期）
 → run：modeling/model.py 決策樹（訓練期間長樹、驗證期間預測）→ output/{run}/model/{split}/tag_{tags}/
@@ -24,10 +24,10 @@ data_loading/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；
 → 實驗比較（AUC ＋ 中高葉子佔比）→ output/{run}/summary.json（run、evaluate 結束自動更新）
 ```
 
-feel_engine 只寫資料檔；頁面與交付檔由本機的 `reporter/` 產生（不在 repo，見 `reporter/README.md`），feel_engine 不得 import reporter。指令與參數見 `README.md`（在專案根目錄執行）。
+feel_trainer 只寫資料檔；頁面與交付檔由本機的 `reporter/` 產生（不在 repo，見 `reporter/README.md`），feel_trainer 不得 import reporter。指令與參數見 `README.md`（在專案根目錄執行）。
 
 - 環境：conda `game_experience`（polars、scikit-learn、pandas 2.3、nbclient）可跑全部，路徑見 `README.md`。`player_label`（使用者開 notebook 用）是 pandas 3.0、沒有 scikit-learn：字串欄是 Arrow 型別，pandas 物件不能直接丟給 `pl.Series()`，要從 polars 端取值。
-- `feel_engine` 只讀快取，不新增連 DB 的程式。`output/`、`result/` 可重跑產生，但不在 git 裡，覆寫前先確認。
+- `feel_trainer` 只讀快取，不新增連 DB 的程式。`output/`、`result/` 可重跑產生，但不在 git 裡，覆寫前先確認。
 - 不重複存資料：換期間時不要另建快取資料夾或另存一份 dataset；補抓用 loader 的 `--start／--end`，dataset 由 build 自動補缺的日子。
 
 ## 三、dataset 欄位規範

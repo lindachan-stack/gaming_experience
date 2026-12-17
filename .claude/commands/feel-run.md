@@ -7,12 +7,12 @@ argument-hint: [check | build | run [<split> <tags>] | compare]（不給參數 =
 
 | 參數 | 執行 |
 |---|---|
-| `check`（預設） | `python -m pytest -q feel_engine/tests`，再執行 `test.ipynb`（全部 cell），回報測試數與 ✅／❌ 檢查數 |
-| `build` | `python -m feel_engine.cli build --provisional-arm`（只建本 run 缺的或過期的日子，已建好的沿用；version_map 已填則不加 `--provisional-arm`），接著做 `check` |
+| `check`（預設） | `python -m pytest -q feel_trainer/tests`，再執行 `test.ipynb`（全部 cell），回報測試數與 ✅／❌ 檢查數 |
+| `build` | `python -m feel_trainer.cli build --provisional-arm`（只建本 run 缺的或過期的日子，已建好的沿用；version_map 已填則不加 `--provisional-arm`），接著做 `check` |
 | `run` | `bash run_experiments.sh`：跑 `model.yaml` 的 experiments 全部（訓練期間長樹、驗證期間評估）＋ 第 9 節 evaluate |
-| `run <split> <tags>` | `python -m feel_engine.cli run --split <split> --tags <tags>`（可逗號分隔，跑所有組合） |
-| `compare` | `python -m feel_engine.cli compare` |
-| `evaluate` | `python -m feel_engine.cli evaluate`：每個實驗一份評估結果（葉子 × 版本留存率、信心、補位）；有 reporter/ 時再跑 `python -m reporter.cli pages` 產生頁面 |
+| `run <split> <tags>` | `python -m feel_trainer.cli run --split <split> --tags <tags>`（可逗號分隔，跑所有組合） |
+| `compare` | `python -m feel_trainer.cli compare` |
+| `evaluate` | `python -m feel_trainer.cli evaluate`：每個實驗一份評估結果（葉子 × 版本留存率、信心、補位）；有 reporter/ 時再跑 `python -m reporter.cli pages` 產生頁面 |
 
 執行後回報：
 

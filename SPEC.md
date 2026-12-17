@@ -14,7 +14,7 @@
 - 逐手狀態與 Y 必須在完整逐手序列上算完，之後才能挑決策點、加權；之後只能篩選列或附加欄位，不得平移或重算（5.0）。
 - 不計算模組賠率表，模組 RTP 只用設計值；不使用現有分派規則。
 - 待確認事項與目前狀態記在本機的 `STATUS.md`（不在 repo）；定案前照本文件的現行做法。
-- Python 3.11、polars、scikit-learn、pyyaml、pyarrow；固定隨機種子。`feel_engine` 只寫資料檔（JSON／parquet），不產生頁面；給人看的頁面與交付檔由本機的 `reporter/` 讀這些資料檔產生（不在 repo）。
+- Python 3.11、polars、scikit-learn、pyyaml、pyarrow；固定隨機種子。`feel_trainer` 只寫資料檔（JSON／parquet），不產生頁面；給人看的頁面與交付檔由本機的 `reporter/` 讀這些資料檔產生（不在 repo）。
 
 ### 0.1 定義
 
@@ -66,15 +66,15 @@ gaming_experience/
 ├── README.md                         # 指令與結果位置速查
 ├── run_experiments.sh                # 一次跑完實驗（run --clean → evaluate；有 reporter/ 時再產生頁面）
 ├── db_manager.py                     # DB 連線
-├── data_loading/                     # 抓資料：唯一連 DB 的程式，寫入 data/
+├── loader/                     # 抓資料：唯一連 DB 的程式，寫入 data/
 │   ├── bet_records_loader.py
 │   └── tag_loader.py
 ├── data/                             # 原始快取（刪了要重抓）
 │   ├── bet_records/
 │   ├── tags/
 │   └── reference/                    # example_gamePotSave.json
-├── feel_engine/                      # 程式與設定，不放產出
-│   ├── cli.py                        # 指令入口（python -m feel_engine.cli）
+├── feel_trainer/                      # 程式與設定，不放產出
+│   ├── cli.py                        # 指令入口（python -m feel_trainer.cli）
 │   ├── paths.py                      # 所有路徑集中定義
 │   ├── config/
 │   │   ├── config.yaml
@@ -122,7 +122,7 @@ gaming_experience/
 
 頁面（`result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/summary.html`、每個實驗一頁）與交付檔（同一個資料夾的 `deliver/`）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。指令（抓資料、build、run、evaluate、compare）與參數見 `README.md`。
 
-`model.yaml` 的 `fast_tags`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_engine` 不讀，由本機的 `fast_tags/` 執行，輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/{agent_code}_{currency}_{game_id}/fast/train_…/`，說明在 `fast_tags/README.md`。
+`model.yaml` 的 `fast_tags`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_trainer` 不讀，由本機的 `fast_tagger/` 執行，輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/{agent_code}_{currency}_{game_id}/fast/train_…/`，說明在 `fast_tagger/README.md`。
 
 - 所有實驗共用同一份逐日 dataset，結果可直接比較。
 - 實驗 = split × tags，清單與順序在 `model.yaml` 的 `experiments`（實驗比較依此排序）：
@@ -151,7 +151,7 @@ gaming_experience/
 
 ## 3. `config.yaml`
 
-設定值與逐項說明以 `feel_engine/config/config.yaml` 為準，這裡只列各區塊的用途：
+設定值與逐項說明以 `feel_trainer/config/config.yaml` 為準，這裡只列各區塊的用途：
 
 | 區塊 | 內容 | 相關章節 | 改了要重跑 |
 |---|---|---|---|
@@ -442,7 +442,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 
 ### 9.5 交付檔
 
-交付檔（規則檔、走樹函式、標籤資料、報告）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。`feel_engine` 提供的欄位：`tree_rules.json` 內部節點的 `split`（X 欄位、類型、原欄位、類別、完整精度門檻）、`leaf_confidence.json` 的 `simple_nodes` 與 `simple_best`、`five_feelings*.json` 補位的 `rules`。
+交付檔（規則檔、走樹函式、標籤資料、報告）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。`feel_trainer` 提供的欄位：`tree_rules.json` 內部節點的 `split`（X 欄位、類型、原欄位、類別、完整精度門檻）、`leaf_confidence.json` 的 `simple_nodes` 與 `simple_best`、`five_feelings*.json` 補位的 `rules`。
 
 ---
 
@@ -622,7 +622,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 ### 13.5 `test_config.py`、`test_bundle.py`
 
 - `config.yaml`：`train_start` ≤ `train_end` < `valid_start` ≤ `valid_end`；快取與輸出資料夾由 `agent_code`／`currency`／`game_id` 決定（不含日期）；舊鍵名 `merchant`、`game` 報錯（要改成資料來源的名稱）；舊的 `analysis_date`、`train_date`、`bet_records_dir`、`tag_dir` 報錯；輸出路徑 = `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]`；`output` 直接放 `{run}`，`result` 放在 `{agent_code}_{currency}_{game_id}/fast_slow/` 底下。
-- 評估結果（`evaluation/`）寫入再讀回不變（表格、合併節點、補位結果）；`feel_engine` 不 import 產生頁面的程式（`report`）。
+- 評估結果（`evaluation/`）寫入再讀回不變（表格、合併節點、補位結果）；`feel_trainer` 不 import 產生頁面的程式（`report`）。
 
 ### 13.6 其他
 
