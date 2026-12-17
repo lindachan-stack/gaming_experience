@@ -92,7 +92,7 @@ def train_valid_days(cfg: dict) -> tuple[list[str], list[str]]:
 
 
 def store_key(cfg: dict) -> str:
-    """{商戶}_{幣別}_{遊戲}：逐日 dataset（output/{key}/dataset/）與各 run 的上層資料夾。"""
+    """{商戶}_{幣別}_{遊戲}：逐日 dataset（data_modeling/{key}/dataset/）與各 run 的上層資料夾。"""
     d = cfg["data"]
     return f"{d['agent_code']}_{d['currency']}_{d['game_id']}"
 

@@ -2,8 +2,9 @@
 .env
 .env.*
 
-# 原始資料與中間產物（data 約 8 GB、output 約 1.4 GB，可由下載與 build 重建）
+# 原始資料與中間產物（data 約 8 GB；data_modeling 為逐日 dataset、output 為各 run 的模型，可由下載與 build 重建）
 data/
+data_modeling/
 output/
 result/
 *.ipynb
@@ -37,3 +38,6 @@ STATUS.md
 
 # 上線版本封存（含交付檔與玩家標籤，只在本機）
 release/
+
+# 不再使用的檔案（保留原本路徑，只在本機）
+delete/

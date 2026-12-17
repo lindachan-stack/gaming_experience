@@ -21,6 +21,7 @@ D1, D2, D3 = date(2026, 9, 21), date(2026, 9, 22), date(2026, 9, 23)
 def env(tmp_path, monkeypatch):
     """把 data／output 指到 tmp_path，建好注單與標籤 manifest；回傳（cfg, store）。"""
     monkeypatch.setattr(paths, "OUTPUT_ROOT", tmp_path / "output")
+    monkeypatch.setattr(paths, "DATA_MODELING_ROOT", tmp_path / "data_modeling")
     monkeypatch.setattr(paths, "BET_RECORDS_ROOT", tmp_path / "bets")
     monkeypatch.setattr(paths, "TAG_ROOT", tmp_path / "tags")
     cfg = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))

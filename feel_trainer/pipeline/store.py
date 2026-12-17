@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-逐日 dataset（output/{商戶}_{幣別}_{遊戲}/dataset/）：每個 session_date 一檔，同一天只存一份、所有 run 共用（SPEC 2、5.0）。
+逐日 dataset（data_modeling/{商戶}_{幣別}_{遊戲}/dataset/）：每個 session_date 一檔，同一天只存一份、所有 run 共用（SPEC 2、5.0）。
 
   {美東日}.parquet          該日的決策點（DATASET_COLUMNS）
   {美東日}.json             指紋、列數、產生它的 build、逐日統計（build 報告彙總用）
