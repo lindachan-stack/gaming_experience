@@ -14,7 +14,7 @@
   output/{run}/summary.json        實驗比較：AUC ＋ 中高葉子佔比（run、evaluate、compare 更新）
   output/{run}/state_debug/        build 時隨機 5 位玩家的完整逐手狀態
   result/{key}/fast_slow/train_…/  給人看的成果（快層＋慢層的實驗）：build/ build 報告；頁面與交付檔由本機 reporter/ 寫入
-  result/{key}/fast/train_…/       快層分層（本機 fast_tags/）的頁面
+  result/{key}/fast/train_…/       快層分層（本機 fast_tagger/）的頁面
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ BET_RECORDS_ROOT = DATA_DIR / "bet_records"
 TAG_ROOT = DATA_DIR / "tags"
 OUTPUT_ROOT = PROJECT_ROOT / "output"
 RESULT_ROOT = PROJECT_ROOT / "result"
-RESULT_GROUP = "fast_slow"          # result/{key}/ 底下：fast_slow = 快層＋慢層的實驗（本程式）；fast = 快層分層（本機 fast_tags/）
+RESULT_GROUP = "fast_slow"          # result/{key}/ 底下：fast_slow = 快層＋慢層的實驗（本程式）；fast = 快層分層（本機 fast_tagger/）
 
 
 def bet_records_dir(agent_code: str, game_id: str) -> Path:

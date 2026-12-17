@@ -34,7 +34,7 @@
 | 每份資料只存一份 | 注單與標籤快取的資料夾不含日期，延伸期間只補抓缺的日子；dataset 依 `session_date` 一天一檔，所有 run 共用，build 只建還沒有（或已過期）的日子；分桶是 build 中的暫存，結束即刪 |
 | 訓練期間／驗證期間 | 時間外驗證：session 起點落在 `train_start`～`train_end` 的決策點訓練決策樹，`valid_start`～`valid_end`（須晚於 `train_end`，中間可以空幾天）的決策點評估 AUC 與葉子 × arm。同一玩家可同時出現在訓練與驗證，同一個 session 不會 |
 | 決策點歸屬日 | session 起點的美東日期（`session_date`）。跨午夜的 session 整段歸起點那天，所以訓練與驗證交界的 session 歸訓練。午夜後決策點的日水池特徵仍依遊戲端 0 點重置 |
-| 輸出路徑 `{run}` | `output` 底下的 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`（驗證只有一天時只寫一個日期），例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/`；給人看的成果放 `result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/`（`fast_slow` = 快層＋慢層的實驗，`fast` 給本機 `fast_tags/` 的快層分層） |
+| 輸出路徑 `{run}` | `output` 底下的 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`（驗證只有一天時只寫一個日期），例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/`；給人看的成果放 `result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/`（`fast_slow` = 快層＋慢層的實驗，`fast` 給本機 `fast_tagger/` 的快層分層） |
 | dataset 欄位順序 | 索引（`member_account`、`spin_ts`、`session_date`、`session_id`、`session_spin_idx`、`week_index`）→ 遊戲版本（`game_version`、`arm`、`arm_ratio`）→ 快層 `GP_` → 快層 `SY_` → 快層 `NGP_` → 慢層 `TAG_` → 分群 `SEG_` → Y／權重（`churnNext20`、`w_cap`）。`session_id` = `session_date` 的 yyyymmdd × 1000 ＋ 該玩家當天第幾個 session |
 
 ---
@@ -109,7 +109,7 @@ gaming_experience/
 ├── result/{agent_code}_{currency}_{game_id}/   # 給人看的成果
 │   ├── fast_slow/train_…_valid_…/   # 快層＋慢層的實驗（本程式）
 │   │   └── build/                    # data_quality_report.md、build_report.md
-│   └── fast/train_…_valid_…/        # 快層分層（本機 fast_tags/）的頁面
+│   └── fast/train_…_valid_…/        # 快層分層（本機 fast_tagger/）的頁面
 └── release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/   # 上線版本封存（本機，不在 repo；封存後不動）
     ├── README.md                     # 識別資訊（commit、build_id、dataset 簽章）、重現步驟、驗證紀錄
     ├── SHA256SUMS                    # 全部檔案的指紋
