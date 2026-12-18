@@ -81,7 +81,7 @@ gaming_experience/
 │   ├── paths.py                      # 所有路徑集中定義
 │   ├── config/
 │   │   ├── config.yaml
-│   │   └── model.yaml                # 決策樹要放進 X 的欄位與實驗清單（第 8 節）
+│   │   └── model.yaml                # 共用的 X（fast、tags、categories、missing）＋ 兩套實驗清單（experiments_fast_slow；本機 fast_tagger 的 fast_splits、experiments_fast）（第 8 節）
 │   ├── pipeline/                     # 建資料集（build）
 │   │   ├── data.py                   # 第一段：日檔 → 分桶（暫存）
 │   │   ├── build.py                  # 第二段：逐手序列、狀態、Y、決策點、特徵 → 逐日 dataset
@@ -127,10 +127,10 @@ gaming_experience/
 
 頁面（`result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/summary.html`、每個實驗一頁）與交付檔（同一個資料夾的 `deliver/`）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。指令（抓資料、build、run、evaluate、compare）與參數見 `README.md`。
 
-`model.yaml` 的 `fast_tags`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_trainer` 不讀，由本機的 `fast_tagger/` 執行，輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/{agent_code}_{currency}_{game_id}/fast/train_…/`，說明在 `fast_tagger/README.md`。
+`model.yaml` 的 `fast_splits`、`experiments_fast`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_trainer` 不讀，由本機的 `fast_tagger/` 執行，輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/{agent_code}_{currency}_{game_id}/fast/train_…/`，說明在 `fast_tagger/README.md`。
 
 - 所有實驗共用同一份逐日 dataset，結果可直接比較。
-- 實驗 = split × tags，清單與順序在 `model.yaml` 的 `experiments`（實驗比較依此排序）：
+- 實驗 = split × tags，清單與順序在 `model.yaml` 的 `experiments_fast_slow`（實驗比較依此排序）：
 
 | # | split | TAG_ | 目的 |
 |---|---|---|---|
@@ -372,7 +372,7 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 
 ### 8.2 實驗比較（AUC ＋ 信心）
 
-`run` 結束時（或 `compare`）讀所有已跑過的 `valid_predictions.parquet`，依 `model.yaml` 的 `experiments` 排序（清單外的附在最後並標示），輸出 `output/{run}/summary.json`（每個實驗的 AUC 與區間、與基準的差與判定、中高葉子佔比、共同樣本大小）；`evaluate` 結束時再重做一次，加入中高葉子佔比。不放留存率（避免被誤用）。
+`run` 結束時（或 `compare`）讀所有已跑過的 `valid_predictions.parquet`，依 `model.yaml` 的 `experiments_fast_slow` 排序（清單外的附在最後並標示），輸出 `output/{run}/summary.json`（每個實驗的 AUC 與區間、與基準的差與判定、中高葉子佔比、共同樣本大小）；`evaluate` 結束時再重做一次，加入中高葉子佔比。不放留存率（避免被誤用）。
 
 - 共同樣本：每個實驗都有預測的驗證期間決策點（value 只建模低／中／高 → 共同樣本 = 這三群），AUC 在同一批決策點上計算。
 - **AUC**：以 `w_cap` 加權，只看分不分得出誰會離開。95% 區間與「與基準 all／無的差」用玩家層級 Poisson(1) bootstrap `bootstrap_reps` 次，所有實驗同一組重抽權重；差的 95% 區間不含 0 才寫「較佳／較差」，否則「無顯著差異」。
@@ -593,7 +593,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 
 ### 13.2 `test_model.py`
 
-- `model.yaml`：dataset 的快層 = `fast` 列出的欄位（含註解掉的）；實驗的 X = fast ＋ tags[名稱]（不累加）；experiments 預設 8 組且順序固定；舊的 `slow`、不認得的 split／tags、重複欄位、不存在的欄位、`churnNext20`／`w_cap`／`arm`／`arm_ratio`／`SEG_`／索引 → 報錯。
+- `model.yaml`：dataset 的快層 = `fast` 列出的欄位（含註解掉的）；實驗的 X = fast ＋ tags[名稱]（不累加）；`experiments_fast_slow` 預設 8 組且順序固定；舊的 `slow`、已改名的 `experiments`（→ `experiments_fast_slow`）與 `fast_tags`（→ `fast_splits`、`experiments_fast`）、不認得的 split／tags、重複欄位、不存在的欄位、`churnNext20`／`w_cap`／`arm`／`arm_ratio`／`SEG_`／索引 → 報錯。
 - 編碼：缺值 → −1 ＋ `_isna`；one-hot 依訓練類別，未見過的類別 → 全 0；常數欄移除。
 - 葉子規則可讀（`≤`／`>`、`= 類別`／`≠ 類別`），同欄位條件合併；葉子編號 `群/Lk` 由左到右。
 - `sample_weight` = `w_cap`：流失列加權後葉子流失率上升。

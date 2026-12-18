@@ -3,7 +3,7 @@
 決策樹的實驗比較（跨實驗 = split × tags）→ output/{run}/summary.json：AUC ＋ 中高葉子佔比。
 
 - 讀 run 產生的 output/{run}/model/{split}/tag_{tags}/valid_predictions.parquet；
-  排序依 model.yaml 的 experiments，清單外的結果附在最後並標示。
+  排序依 model.yaml 的 experiments_fast_slow，清單外的結果附在最後並標示。
 - 共同樣本：每個實驗都有預測的驗證期間決策點（value 只建模低／中／高時，共同樣本就是這三群），在同一批決策點上比較。
 - AUC 以 w_cap 加權；95% 區間與「與基準（split = all、TAG_ = 無）差」用玩家層級 Poisson(1) bootstrap，
   所有實驗共用同一組重抽權重；差的區間不含 0 才寫「較佳／較差」，否則「無顯著差異」（SPEC 8.2）。

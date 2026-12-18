@@ -37,7 +37,7 @@ python loader/level_loader.py --start 2026-09-01 --end 2026-10-27 --per-level   
 | 指令 | 做什麼 |
 |---|---|
 | `python -m feel_trainer.cli build --provisional-arm` | 建本 run 還沒有或已過期的日子：資料檢查（R1–R7）→ 逐日 dataset → build 報告。`version_map` 未填時要加 `--provisional-arm`（以 `game_version` 暫代版本）；`--rebuild` 全部重建 |
-| `python -m feel_trainer.cli run --clean` | 清掉舊結果後，跑 `model.yaml` 的 `experiments` 全部（訓練期間長樹、驗證期間預測），並更新 summary.json |
+| `python -m feel_trainer.cli run --clean` | 清掉舊結果後，跑 `model.yaml` 的 `experiments_fast_slow` 全部（訓練期間長樹、驗證期間預測），並更新 summary.json |
 | `python -m feel_trainer.cli run --split value --tags none` | 只跑指定的實驗（可逗號分隔，跑所有組合）；不清其他結果 |
 | `python -m feel_trainer.cli run --model-config my.yaml` | 用另一份特徵與實驗設定檔 |
 | `python -m feel_trainer.cli evaluate` | 每片葉子 × 版本的留存率、信心與補位，每個實驗寫一份評估結果（`evaluation/`），並在 summary.json 加入中高葉子佔比（需先 `run`；`run` 之後 dataset 重建過、`regroup` 或 `model.yaml` 的欄位改過會要求重跑 `run`） |
@@ -59,7 +59,7 @@ python loader/level_loader.py --start 2026-09-01 --end 2026-10-27 --per-level   
 | `result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/build/` | 資料檢查與 build 報告（`fast_slow` = 快層＋慢層的實驗） |
 | `release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/` | 上線版本封存（本機）：重現步驟在該資料夾的 `README.md` |
 
-頁面（`result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/summary.html`、每個實驗一頁）與交付檔（同一個資料夾的 `deliver/`）由本機的 `reporter/` 產生。`model.yaml` 的 `fast_tags`（快層分層的決策樹比較）由本機的 `fast_tagger/` 執行（`python -m fast_tagger.cli all`），結果在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/{agent_code}_{currency}_{game_id}/fast/train_…/`。
+頁面（`result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/summary.html`、每個實驗一頁）與交付檔（同一個資料夾的 `deliver/`）由本機的 `reporter/` 產生。`model.yaml` 的 `fast_splits`、`experiments_fast`（快層分層的決策樹比較）由本機的 `fast_tagger/` 執行（`python -m fast_tagger.cli all`），結果在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/{agent_code}_{currency}_{game_id}/fast/train_…/`。
 
 ## 檢查程式與資料
 

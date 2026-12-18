@@ -6,8 +6,13 @@
 # - 特徵在決策點那一手「下注後、開獎前」計算，都不用當手的開獎結果。
 #   「今日」= 美東 0 點起、到當手之前的所有付費手（與遊戲端水池一致）；今日首手的比率類特徵是 0 ÷ 0 → 缺值。
 #
-# 執行：bash run_experiments.sh                                    # 依 experiments 的順序全部跑完並比較
+# 結構：共用（fast、tags、categories、missing）→ 快層＋慢層的實驗（feel_trainer）→ 快層分層的實驗（本機 fast_tagger）。
+#
+# 執行：bash run_experiments.sh                                    # 依 experiments_fast_slow 的順序全部跑完並比較
 #      python -m feel_trainer.cli run --split all --tags lifecycle   # 只跑一組
+
+
+# ════════ 共用：兩套實驗的 X 都從這裡取 ════════
 
 fast:                                          # 快層：每個實驗都放
   # ── GP_：水池，只用今日當手之前的手 ──
@@ -43,7 +48,16 @@ tags:                                    # 慢層組合：名稱 → 加進 X �
     - TAG_value_combined: 價值等級
   # 其他可用：TAG_source（標籤取自 W-1／更早／無紀錄）、TAG_is_zero_fill（取到的是否為補零列）
 
-experiments:                             # 要跑的實驗；順序 = 實驗比較的順序
+categories:                              # 文字欄位只對列出的類別做 one-hot；其他類別全為 0，不會成為分支條件
+  TAG_value_combined: [低, 中, 高]
+
+missing:
+  fill: -1                               # 數值缺值填補值
+  add_isna: false                        # true：有缺值的數值欄位另加 <欄位>_isna（0／1）
+
+# ════════ 快層＋慢層（feel_trainer）：結果在 result/{key}/fast_slow/ ════════
+
+experiments_fast_slow:                   # 要跑的實驗；順序 = 實驗比較的順序；split = all／lifecycle／value（分群門檻在 config.yaml 的 splits）
   - {split: all,       tags: none}
   - {split: all,       tags: lifecycle}
   - {split: all,       tags: value}
@@ -53,47 +67,36 @@ experiments:                             # 要跑的實驗；順序 = 實驗比�
   - {split: value,     tags: none}       # value 分群只建模低／中／高（config.yaml splits.groups.value）
   - {split: value,     tags: lifecycle}
 
-categories:                              # 文字欄位只對列出的類別做 one-hot；其他類別全為 0，不會成為分支條件
-  TAG_value_combined: [低, 中, 高]
-
-missing:
-  fill: -1                               # 數值缺值填補值
-  add_isna: false                        # true：有缺值的數值欄位另加 <欄位>_isna（0／1）
-
-# 快層分層（fast_tags）：只給本機的 fast_tagger/ 用（python -m fast_tagger.cli），feel_trainer 不讀這一段。
+# ════════ 快層分層（本機 fast_tagger）：結果在 result/{key}/fast/ ════════
+# 快層分層：只給本機的 fast_tagger/ 用（python -m fast_tagger.cli），feel_trainer 不讀 fast_splits、experiments_fast。
 # 每個分層 = 一個快層欄位 × 分位數，各層各建一棵樹；樹的 X = fast ＋ tags[該實驗的 tags]，分層用的欄位仍在 X 中。
 # 切點兩種：
 #   固定（沒有 window_hours）：每次 run 用訓練期間的決策點（w_cap 加權）算一次，整個驗證期間都用它；群名帶範圍，例如「注額≤1.8」。
 #   浮動（window_hours）：當手下注時，全體玩家過去 window_hours 小時的決策點分位數（不加權），每 update_minutes 分鐘更新；
 #                        群名只寫高低，例如「注額低」。
 # BUY 手照當手下注額分層，有無 BUY 由樹的 SY_isBuyFeature 判斷。
-fast_tags:
-  splits:
-    # 固定切點：Q2 切兩層、Q1／Q3 切三層
-    bet_q2:       {column: SY_bet,           quantiles: [0.5],        label: 注額}
-    bet_q13:      {column: SY_bet,           quantiles: [0.25, 0.75], label: 注額}
-    fbal_q2:      {column: SY_first_balance, quantiles: [0.5],        label: 起始餘額}   # session 第一手下注前餘額
-    fbal_q13:     {column: SY_first_balance, quantiles: [0.25, 0.75], label: 起始餘額}
-    bal_q2:       {column: SY_balance,       quantiles: [0.5],        label: 當手餘額}   # 當手下注前餘額
-    bal_q13:      {column: SY_balance,       quantiles: [0.25, 0.75], label: 當手餘額}
-    # 浮動切點：當手往前 24 小時
-    bet_q2_24h:   {column: SY_bet,           quantiles: [0.5],        label: 注額,     window_hours: 24, update_minutes: 10}
-    bet_q13_24h:  {column: SY_bet,           quantiles: [0.25, 0.75], label: 注額,     window_hours: 24, update_minutes: 10}
-    fbal_q2_24h:  {column: SY_first_balance, quantiles: [0.5],        label: 起始餘額, window_hours: 24, update_minutes: 10}
-    fbal_q13_24h: {column: SY_first_balance, quantiles: [0.25, 0.75], label: 起始餘額, window_hours: 24, update_minutes: 10}
-    bal_q2_24h:   {column: SY_balance,       quantiles: [0.5],        label: 當手餘額, window_hours: 24, update_minutes: 10}
-    bal_q13_24h:  {column: SY_balance,       quantiles: [0.25, 0.75], label: 當手餘額, window_hours: 24, update_minutes: 10}
-  experiments:                           # 順序 = 實驗比較的順序；split = all 或上面的分層，tags = 上面 tags 的名稱
-    - {split: all,          tags: none}  # 全部：不分層（基準）
-    - {split: bet_q2,       tags: none}
-    - {split: bet_q13,      tags: none}
-    - {split: fbal_q2,      tags: none}
-    - {split: fbal_q13,     tags: none}
-    - {split: bal_q2,       tags: none}
-    - {split: bal_q13,      tags: none}
-    - {split: bet_q2_24h,   tags: none}
-    - {split: bet_q13_24h,  tags: none}
-    - {split: fbal_q2_24h,  tags: none}
-    - {split: fbal_q13_24h, tags: none}
-    - {split: bal_q2_24h,   tags: none}
-    - {split: bal_q13_24h,  tags: none}
+fast_splits:
+  # 固定切點：Q2 切兩層、Q1／Q3 切三層
+  bet_q2:       {column: SY_bet,           quantiles: [0.5],        label: 注額}
+  bet_q13:      {column: SY_bet,           quantiles: [0.25, 0.75], label: 注額}
+  fbal_q2:      {column: SY_first_balance, quantiles: [0.5],        label: 起始餘額}   # session 第一手下注前餘額
+  fbal_q13:     {column: SY_first_balance, quantiles: [0.25, 0.75], label: 起始餘額}
+  bal_q2:       {column: SY_balance,       quantiles: [0.5],        label: 當手餘額}   # 當手下注前餘額
+  bal_q13:      {column: SY_balance,       quantiles: [0.25, 0.75], label: 當手餘額}
+  # 浮動切點：當手往前 24 小時
+  bet_q2_24h:   {column: SY_bet,           quantiles: [0.5],        label: 注額,     window_hours: 24, update_minutes: 10}
+  bet_q13_24h:  {column: SY_bet,           quantiles: [0.25, 0.75], label: 注額,     window_hours: 24, update_minutes: 10}
+  fbal_q2_24h:  {column: SY_first_balance, quantiles: [0.5],        label: 起始餘額, window_hours: 24, update_minutes: 10}
+  fbal_q13_24h: {column: SY_first_balance, quantiles: [0.25, 0.75], label: 起始餘額, window_hours: 24, update_minutes: 10}
+  bal_q2_24h:   {column: SY_balance,       quantiles: [0.5],        label: 當手餘額, window_hours: 24, update_minutes: 10}
+  bal_q13_24h:  {column: SY_balance,       quantiles: [0.25, 0.75], label: 當手餘額, window_hours: 24, update_minutes: 10}
+
+experiments_fast:                        # 順序 = 實驗比較的順序；split = all 或 fast_splits 的名稱，tags = 上面 tags 的名稱
+  - {split: all,     tags: none}         # 全部：不分層、所有快層欄位（基準）
+  - {split: bet_q2,  tags: none}
+  - {split: bet_q13, tags: none}
+  - {split: fbal_q2, tags: none}
+  - {split: fbal_q13, tags: none}
+  - {split: bal_q2,  tags: none}
+  - {split: bal_q13, tags: none}
+  # 浮動切點（*_24h）的定義在 fast_splits，目前不在清單

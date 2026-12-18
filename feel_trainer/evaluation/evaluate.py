@@ -110,7 +110,7 @@ def prepare_evaluation(valid: pd.DataFrame, cfg: dict, mcfg: dict) -> tuple[pd.D
 
 def evaluate_experiments(rp: RunPaths, cfg: dict, mcfg: dict, valid: pd.DataFrame, provisional: bool,
                          dataset_signature: str | None = None) -> list[Path]:
-    """對 model.yaml experiments 中已跑過決策樹的實驗，做第 9 節的葉子 × arm 評估，每個實驗寫一份評估結果（evaluation/）。
+    """對 model.yaml experiments_fast_slow 中已跑過決策樹的實驗，做第 9 節的葉子 × arm 評估，每個實驗寫一份評估結果（evaluation/）。
 
     dataset_signature：目前 dataset 的簽章（store.dataset_signature）。任何一個實驗的輸出對不上目前的 dataset、
     config.yaml 的 regroup 或 model.yaml（stale_reason）→ 全部不評估、回傳空清單（先重跑 run；在配適傾向分數之前就擋下）。"""

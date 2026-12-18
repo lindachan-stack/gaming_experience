@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# 體感模組實驗：跑 model.yaml 的 experiments 全部（run --clean → evaluate）
+# 體感模組實驗：跑 model.yaml 的 experiments_fast_slow 全部（run --clean → evaluate）
 #
 #   bash run_experiments.sh            # 跑實驗清單
 #   bash run_experiments.sh --build    # 先 build（只建還沒有或已過期的日子）再跑

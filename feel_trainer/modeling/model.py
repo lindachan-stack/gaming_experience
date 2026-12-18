@@ -8,7 +8,7 @@
           lifecycle／value：依 SEG_lifecycle／SEG_value 分群各訓練一棵；該群對應的 TAG_ 欄位與群內常數欄移除；
           群的訓練期間樣本 < min_segment_train_n → 不訓練，沿用 all 的樹（splits.groups 指定的群也一樣）
 類別合併：讀入 dataset 時套用 config.yaml 的 regroup（apply_regroup；流失併入回流），TAG_ 與 SEG_ 一起改。
-實驗 = split × tags，清單與順序在 model.yaml 的 experiments。
+實驗 = split × tags，清單與順序在 model.yaml 的 experiments_fast_slow。
 輸出（write_split_outputs）output/{run}/model/{split}/tag_{tags}/：
   tree_rules.json（樹結構、葉子、設定）、valid_predictions.parquet（驗證期間預測）；
   給人看的 HTML 由 evaluate（每個實驗一頁）與 compare（summary.html）產生。
@@ -64,18 +64,24 @@ def apply_regroup(df: pd.DataFrame, regroup: dict[str, dict[str, str]] | None) -
 # 設定檔
 # ---------------------------------------------------------------------------
 def load_model_config(path: Path = MODEL_CONFIG_PATH) -> dict:
+    """讀 model.yaml。共用：fast、tags、categories、missing；本程式的實驗清單：experiments_fast_slow；
+    fast_splits、experiments_fast 給本機 fast_tagger 用，原樣保留。回傳時本程式的實驗清單放在 mcfg["experiments"]。"""
     with open(path, encoding="utf-8") as f:
         mcfg = yaml.safe_load(f) or {}
     labels: dict[str, str] = {}
     mcfg["fast"] = _names(mcfg.get("fast"), labels)
     if "slow" in mcfg:
-        raise ModelConfigError("model.yaml 的 slow（累加 stage）已改為 tags（具名的 TAG_ 組合）＋ experiments")
+        raise ModelConfigError("model.yaml 的 slow（累加 stage）已改為 tags（具名的 TAG_ 組合）＋ experiments_fast_slow")
+    old = {"experiments": "experiments_fast_slow", "fast_tags": "fast_splits 與 experiments_fast（原 fast_tags.splits、fast_tags.experiments）"}
+    if any(k in mcfg for k in old):
+        raise ModelConfigError("model.yaml 的鍵已改名：" + "；".join(f"{k} → {v}" for k, v in old.items() if k in mcfg))
     mcfg["tags"] = {str(k): _names(v, labels) for k, v in (mcfg.get("tags") or {"none": []}).items()}
     mcfg["labels"] = labels
-    mcfg["experiments"] = [{"split": str(e["split"]), "tags": str(e["tags"])} for e in mcfg.get("experiments") or []]
+    mcfg["experiments"] = [{"split": str(e["split"]), "tags": str(e["tags"])}
+                           for e in mcfg.pop("experiments_fast_slow", None) or []]
     for e in mcfg["experiments"]:
         if e["split"] not in SPLIT_SEGMENTS or e["tags"] not in mcfg["tags"]:
-            raise ModelConfigError(f"model.yaml experiments 有不認得的組合：{e}（split 只能是 {list(SPLIT_SEGMENTS)}，"
+            raise ModelConfigError(f"model.yaml experiments_fast_slow 有不認得的組合：{e}（split 只能是 {list(SPLIT_SEGMENTS)}，"
                                    f"tags 只能是 {list(mcfg['tags'])}）")
     mcfg["missing"] = {"fill": -1, "add_isna": True, **(mcfg.get("missing") or {})}
     mcfg["categories"] = {k: [str(c) for c in v] for k, v in (mcfg.get("categories") or {}).items()}

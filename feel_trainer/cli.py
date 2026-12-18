@@ -5,7 +5,7 @@
   python -m feel_trainer.cli build                     # 建本 run 還沒有（或已過期）的日子：資料檢查 + 逐日 dataset；已建好的日子直接沿用
   python -m feel_trainer.cli build --provisional-arm   # version_map 未填完時，以 game_version 暫代 arm
   python -m feel_trainer.cli build --rebuild           # 本 run 的日子全部重建
-  python -m feel_trainer.cli run                                  # 跑 model.yaml 的 experiments 全部（訓練期間訓練、驗證期間預測）
+  python -m feel_trainer.cli run                                  # 跑 model.yaml 的 experiments_fast_slow 全部（訓練期間訓練、驗證期間預測）
   python -m feel_trainer.cli run --split all --tags lifecycle     # 只跑一組（可逗號分隔，跑所有組合）
   python -m feel_trainer.cli run --model-config my.yaml           # 換一份特徵與實驗設定檔
   python -m feel_trainer.cli compare                              # 實驗比較 summary.json（AUC ＋ 中高葉子佔比；run、evaluate 結束時也會做）
@@ -141,7 +141,7 @@ def _summary(rp, cfg: dict, model_config) -> None:
 
     path = write_summary(rp, cfg, load_model_config(model_config))
     if path:
-        log.info("實驗比較（AUC，依 model.yaml 的 experiments 排序）→ %s", rel(path))
+        log.info("實驗比較（AUC，依 model.yaml 的 experiments_fast_slow 排序）→ %s", rel(path))
 
 
 def _clean_model_outputs(rp) -> None:
@@ -163,7 +163,7 @@ def _clean_model_outputs(rp) -> None:
 def cmd_run(args: argparse.Namespace) -> int:
     """第 8 節：訓練期間訓練決策樹、驗證期間預測，最後更新實驗比較（summary.json）。
 
-    不給 --split／--tags：跑 model.yaml 的 experiments 全部；有給：跑 split × tags 的所有組合。
+    不給 --split／--tags：跑 model.yaml 的 experiments_fast_slow 全部；有給：跑 split × tags 的所有組合。
     """
     from feel_trainer.modeling.model import NOT_MODELED, TRAINED, ModelConfigError, fit_split, load_model_config, write_split_outputs
 
@@ -176,7 +176,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.split is None and args.tags is None:
         runs = [(e["split"], e["tags"]) for e in mcfg["experiments"]]
         if not runs:
-            log.error("model.yaml 沒有 experiments；請列出實驗，或用 --split、--tags 指定")
+            log.error("model.yaml 沒有 experiments_fast_slow；請列出實驗，或用 --split、--tags 指定")
             return 1
     elif args.clean:
         log.error("--clean 只能在跑整份實驗清單時使用（不要同時給 --split／--tags），以免清掉其他實驗的結果")
@@ -243,7 +243,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
-    """實驗比較：所有已跑過的實驗，依 model.yaml 的 experiments 排序，在共同樣本上比較 AUC，並列中高葉子佔比。"""
+    """實驗比較：所有已跑過的實驗，依 model.yaml 的 experiments_fast_slow 排序，在共同樣本上比較 AUC，並列中高葉子佔比。"""
     cfg = load_config(args.config)
     _summary(run_paths(run_name(cfg)), cfg, args.model_config)
     return 0
@@ -257,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--provisional-arm", action="store_true", help="version_map 未填完時以 game_version 暫代 arm")
     b.add_argument("--rebuild", action="store_true", help="本 run 的日子全部重建（不管是否已建好）")
     b.set_defaults(func=cmd_build)
-    r = sub.add_parser("run", help="決策樹（第 8 節，訓練期間訓練、驗證期間預測）；不給 --split／--tags 時跑 model.yaml 的 experiments 全部")
+    r = sub.add_parser("run", help="決策樹（第 8 節，訓練期間訓練、驗證期間預測）；不給 --split／--tags 時跑 model.yaml 的 experiments_fast_slow 全部")
     r.add_argument("--split", help="all／lifecycle／value，可逗號分隔")
     r.add_argument("--tags", help="model.yaml 的 tags 名稱（none／lifecycle／value…），可逗號分隔")
     r.add_argument("--model-config", type=Path, default=MODEL_CONFIG_PATH, help="特徵與實驗設定檔")
@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     e = sub.add_parser("evaluate", help="第 9 節：葉子 × 版本留存率、信心、補位（每個實驗一份評估結果；需先 run）")
     e.add_argument("--model-config", type=Path, default=MODEL_CONFIG_PATH, help="特徵與實驗設定檔")
     e.set_defaults(func=cmd_evaluate)
-    c = sub.add_parser("compare", help="實驗比較 summary.json：AUC ＋ 中高葉子佔比（依 model.yaml 的 experiments 排序；run、evaluate 結束時也會做）")
+    c = sub.add_parser("compare", help="實驗比較 summary.json：AUC ＋ 中高葉子佔比（依 model.yaml 的 experiments_fast_slow 排序；run、evaluate 結束時也會做）")
     c.add_argument("--model-config", type=Path, default=MODEL_CONFIG_PATH, help="特徵與實驗設定檔（取實驗順序）")
     c.set_defaults(func=cmd_compare)
 

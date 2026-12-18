@@ -98,10 +98,18 @@ def test_config_rejects_old_slow_and_unknown_experiment(tmp_path):
     (tmp_path / "old.yaml").write_text("fast: [GP_a]\nslow: {1: [TAG_lifecycle]}\n", encoding="utf-8")
     with pytest.raises(ModelConfigError, match="tags"):
         load_model_config(tmp_path / "old.yaml")
-    (tmp_path / "bad.yaml").write_text("fast: [GP_a]\ntags: {none: []}\nexperiments: [{split: all, tags: lifecycle}]\n",
+    (tmp_path / "bad.yaml").write_text("fast: [GP_a]\ntags: {none: []}\nexperiments_fast_slow: [{split: all, tags: lifecycle}]\n",
                                        encoding="utf-8")
-    with pytest.raises(ModelConfigError, match="experiments"):
+    with pytest.raises(ModelConfigError, match="experiments_fast_slow 有不認得的組合"):
         load_model_config(tmp_path / "bad.yaml")
+
+
+def test_config_rejects_renamed_keys(tmp_path):
+    """舊鍵 experiments、fast_tags 已改名：讀到時報錯並說明新名稱，不默默當成沒有實驗。"""
+    (tmp_path / "old.yaml").write_text("fast: [GP_a]\ntags: {none: []}\nexperiments: [{split: all, tags: none}]\n"
+                                       "fast_tags: {splits: {}, experiments: []}\n", encoding="utf-8")
+    with pytest.raises(ModelConfigError, match="experiments → experiments_fast_slow.*fast_tags → fast_splits"):
+        load_model_config(tmp_path / "old.yaml")
 
 
 # ---------------------------------------------------------------------------
