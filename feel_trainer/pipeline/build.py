@@ -9,8 +9,9 @@
   ③ add_sessions          session 表與 Y、截尾、窗口主版本（5.3、5.4）           ┘
   ④ select_decisions      抽決策點：session 起點在本次 build 的日子、未截尾、主版本 ≥ arm_dominance（5.4）
   ⑤ add_weights           附加 w_cap，不刪列（5.5）
-  ⑥ add_features          快層特徵（第 6 節）
-合併後：attach_tags        每個決策點取該玩家 week_index < W 的最新一筆標籤、分群欄位（7、8.1）
+  ⑥ add_features          快層特徵（第 6 節；SY_slotLevel 除外）
+合併後：attach_slot_level  當手的玩家等級（6.6，等級區間檔）
+        attach_tags        每個決策點取該玩家 week_index < W 的最新一筆標籤、上週是否用卡牌、分群欄位（7、8.1）
 → 依 session_date 一天一檔寫入逐日 dataset（store.py）。
 ③ 之後只篩選列或附加欄位，不平移、不重算（5.0）。
 
@@ -20,7 +21,9 @@ dataset 欄位順序見 DATASET_COLUMNS。
 """
 from __future__ import annotations
 
+import json
 import logging
+import re
 import shutil
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -40,7 +43,7 @@ from feel_trainer.pipeline.data import (
     peak_rss_mb,
 )
 from feel_trainer.pipeline.store import current_tag_weeks, write_json
-from feel_trainer.paths import RunPaths, StorePaths, rel, tag_dir
+from feel_trainer.paths import RunPaths, StorePaths, card_tag_path, level_path, rel, tag_dir
 
 N_DEBUG_PLAYERS = 5
 PLAYER = "member_account"
@@ -58,6 +61,11 @@ GP_FEATURES = (
     "GP_dailyRate_MEDIUM_PLUS",                       # 6.3 交互作用與多條件
     "GP_dailyNoWin_x_spins",
     "GP_flag_dryLong",
+    "GP_noWinStreak",                                 # 6.5 上一手與今日注額：本 session 當手之前連續未中手數
+    "GP_lastSpinGapSec",                              # 距上一個付費手的秒數（上限 pre_hours）
+    "GP_lastBet",                                     # 本 session 上一個非 BUY 手的注額
+    "GP_dailyBetUpCount",                             # 今日當手之前的升注次數（非 BUY 手之間）
+    "GP_dailyBetDownCount",                           # 今日當手之前的降注次數（非 BUY 手之間）
 )
 SY_FEATURES = (
     "SY_bet",                                         # 當手下注額
@@ -65,18 +73,24 @@ SY_FEATURES = (
     "SY_balance",                                     # 當手下注前餘額
     "SY_balanceToBet",                                # 當手下注前餘額 ÷ 當手下注額
     "SY_first_balance",                               # session 第一手下注前餘額（整個 session 固定）
+    "SY_slotLevel",                                   # 6.6 當手的玩家等級（等級區間檔；合併後附加）
 )
 NGP_FEATURES = (
     "NGP_dailyTotalWinToBet",                         # 今日總贏分（gamePotSave totalWin 的日版本，到當手之前）÷ 當手下注額
     "NGP_flag_coldLoss",
+    "NGP_dailyPeakBalance",                           # 6.5 今日最高餘額：之前各手下注前／開獎後餘額與當手下注前餘額的最高值
 )
 FEATURES = (*GP_FEATURES, *SY_FEATURES, *NGP_FEATURES)   # = model.yaml fast 列出的欄位（含註解掉、暫不放進 X 的）
+LEVEL_FEATURES = ("SY_slotLevel",)                          # 合併後由 attach_slot_level 附加，不在分桶中間檔
 LABEL_COLUMNS = ("churnNext20", "w_cap")
 # 分桶中間檔；week_start 只供 attach_tags 合併標籤，不進 dataset
 PART_COLUMNS = (
     PLAYER, "spin_ts", "session_date", "session_id", "session_spin_idx", "week_start",
-    "game_version", "arm", "arm_ratio", *FEATURES, *LABEL_COLUMNS,
+    "game_version", "arm", "arm_ratio", *(f for f in FEATURES if f not in LEVEL_FEATURES), *LABEL_COLUMNS,
 )
+# 6.6 等級區間檔（loader/level_loader.py --per-level）：檔名結尾 _{起}_{迄}.parquet（當地日，UTC−4）
+LEVEL_READ_COLUMNS = ("member_account", "level", "last_utc")
+LEVEL_FILE_DAYS = re.compile(r"_(\d{8})_(\d{8})\.parquet$")
 SESSION_ID_STRIDE = 1000      # dataset 的 session_id = session_date（yyyymmdd）× 1000 ＋ 該玩家當天第幾個 session
 
 # 7、8.1
@@ -84,7 +98,7 @@ TAG_READ_COLUMNS = ("member_account", "week_index", "is_zero_fill", "lifecycle_t
 NEW_PLAYER_LIFECYCLE = "新手"
 NO_RECORD_VALUE = "無紀錄"
 TAG_SOURCE_PREV, TAG_SOURCE_OLDER, TAG_SOURCE_NONE = "W-1", "更早", "無紀錄"
-TAG_FEATURES = ("TAG_lifecycle", "TAG_value_combined")    # 可放進 X 的慢層欄位（第 7 節）
+TAG_FEATURES = ("TAG_lifecycle", "TAG_value_combined", "TAG_card")   # 可放進 X 的慢層欄位（第 7 節）
 TAG_COLUMNS = (*TAG_FEATURES, "TAG_source", "TAG_week_index", "TAG_is_zero_fill")
 SEG_COLUMNS = ("SEG_lifecycle", "SEG_value")              # split = lifecycle／value（8.1）
 
@@ -112,6 +126,7 @@ class BuildParams:
     version_map: dict
     provisional_arm: bool = False     # True：version_map 未填完時以 game_version 暫代 arm
     post_hours: timedelta = timedelta(hours=12)   # 截尾以 session 起點日為準：session 須在隔天 0 點 ＋ 此值前結束（5.3）
+    spin_gap_cap: timedelta = timedelta(hours=6)  # GP_lastSpinGapSec 的上限 = pre_hours（讀取範圍往前多讀的長度，6.5）
 
     @property
     def arms(self) -> tuple[str, ...]:
@@ -139,6 +154,7 @@ def params_from_config(cfg: dict, meta: dict, provisional_arm: bool) -> BuildPar
         version_map=dict(cfg["modules"]["version_map"]),
         provisional_arm=provisional_arm,
         post_hours=timedelta(hours=float(cfg["data"].get("post_hours", 0))),
+        spin_gap_cap=timedelta(hours=float(cfg["data"]["pre_hours"])),
     )
 
 
@@ -234,12 +250,20 @@ def add_pool_state(spins: pl.DataFrame) -> pl.DataFrame:
     """第 i 手的狀態只累計同一美東日內第 i − 1 手（含）以前的付費手（5.2）；含 FreeGame 手數同樣不含當手。
 
     「累計到本手 − 本手」等同「shift(1) 後依日分組累計」，單次掃描。
+    今日最高餘額：之前各手下注前與開獎後餘額的最高值（今日首手缺值，特徵再與當手下注前餘額取大）；
+    升降注：非 BUY 手與今日前一個非 BUY 手比較。
     """
     day = [PLAYER, "et_date"]
+    nb_bet = pl.when(~pl.col("is_buy")).then(pl.col("bet"))            # BUY 手的下注額是購買價，不算注額檔位
+    prev_nb_bet = nb_bet.shift(1).forward_fill().over(day)
     spins = spins.with_columns(
         et_date=pl.col("spin_ts").dt.date(),
         **{f"is_{o}": (pl.col("outcome") == o).cast(pl.Int64) for o in OUTCOMES},
         is_FREE_GAME=pl.col("is_free").cast(pl.Int64),
+    ).with_columns(
+        is_BET_UP=(~pl.col("is_buy") & (pl.col("bet") > prev_nb_bet)).fill_null(False).cast(pl.Int64),
+        is_BET_DOWN=(~pl.col("is_buy") & (pl.col("bet") < prev_nb_bet)).fill_null(False).cast(pl.Int64),
+        _peak=pl.max_horizontal("balance_before", "balance_after"),
     )
     before = lambda col, keys: pl.col(col).cum_sum().over(keys) - pl.col(col)  # noqa: E731
     return spins.with_columns(
@@ -248,7 +272,27 @@ def add_pool_state(spins: pl.DataFrame) -> pl.DataFrame:
         st_d_prize=before("prize", day),
         **{f"st_d_{o}": before(f"is_{o}", day) for o in OUTCOMES},
         st_d_FREE_GAME=before("is_FREE_GAME", day),
-    )
+        st_d_bet_up=before("is_BET_UP", day),
+        st_d_bet_down=before("is_BET_DOWN", day),
+        st_d_peak_balance=pl.col("_peak").shift(1).cum_max().over(day),
+    ).select(pl.exclude("_peak"))
+
+
+def add_session_state(spins: pl.DataFrame, p: BuildParams) -> pl.DataFrame:
+    """6.5：本 session 當手之前連續未中手數、上一個非 BUY 手的注額（session 第一手：0／缺值）；
+    距同玩家上一個付費手的秒數（不因 session 歸零；超過 spin_gap_cap 或之前沒有手 → spin_gap_cap）。
+
+    上限 = pre_hours：dataset 的手都在讀取範圍起點 pre_hours 之後，上限內的上一手一定讀得到，
+    所以一天的值與 build 一次建幾天無關。"""
+    sess = [PLAYER, "session_id"]
+    nowin = (pl.col("outcome") == "NO_WIN").cast(pl.Int64)
+    cap = int(p.spin_gap_cap.total_seconds())
+    spins = spins.with_columns(_run=(1 - nowin).cum_sum().over(sess), _nowin=nowin)
+    return spins.with_columns(
+        st_s_nowin_streak=pl.col("_nowin").cum_sum().over([*sess, "_run"]).shift(1).over(sess).fill_null(0),
+        st_s_last_bet=pl.when(~pl.col("is_buy")).then(pl.col("bet")).shift(1).forward_fill().over(sess),
+        st_gap_sec=pl.col("spin_ts").diff().over(PLAYER).dt.total_seconds().clip(upper_bound=cap).fill_null(cap),
+    ).select(pl.exclude("_run", "_nowin"))
 
 
 # ---------------------------------------------------------------------------
@@ -345,14 +389,14 @@ def build_spin_table(raw: pl.DataFrame, p: BuildParams,
     spins, merge_stats = merge_free_spins(raw, p.session_gap)
     spins = attach_arm(spins, p.version_map, p.provisional_arm)
     spins = add_pool_state(spins)
-    return add_sessions(spins, p, pre_last), merge_stats
+    return add_session_state(add_sessions(spins, p, pre_last), p), merge_stats
 
 
 # ---------------------------------------------------------------------------
 # ④ 決策點、⑤ 權重、⑥ 特徵
 # ---------------------------------------------------------------------------
 def add_features(df: pl.DataFrame, p: BuildParams) -> pl.DataFrame:
-    """⑥ 由狀態算快層特徵（第 6 節）；只用開獎前已知的欄位，不用當手開獎結果。"""
+    """⑥ 由狀態算快層特徵（第 6 節）；只用開獎前已知的欄位，不用當手開獎結果。SY_slotLevel 合併後才附加（6.6）。"""
     df = df.with_columns(
         GP_dailySpinCount=pl.col("st_d_count"),
         **{f"GP_dailyRate_{o}": _ratio(pl.col(f"st_d_{o}"), pl.col("st_d_count")) for o in OUTCOMES},
@@ -364,6 +408,12 @@ def add_features(df: pl.DataFrame, p: BuildParams) -> pl.DataFrame:
         SY_balanceToBet=_ratio(pl.col("balance_before"), pl.col("bet")),
         SY_first_balance=pl.col("st_session_start_balance"),
         NGP_dailyTotalWinToBet=_ratio(pl.col("st_d_prize"), pl.col("bet")),
+        GP_noWinStreak=pl.col("st_s_nowin_streak"),
+        GP_lastSpinGapSec=pl.col("st_gap_sec"),
+        GP_lastBet=pl.col("st_s_last_bet"),
+        NGP_dailyPeakBalance=pl.max_horizontal("st_d_peak_balance", "balance_before"),
+        GP_dailyBetUpCount=pl.col("st_d_bet_up"),
+        GP_dailyBetDownCount=pl.col("st_d_bet_down"),
     )
     df = df.with_columns(
         GP_dailyRate_MEDIUM_PLUS=pl.col("GP_dailyRate_MEDIUM_WIN") + pl.col("GP_dailyRate_BIG_WIN"),
@@ -501,12 +551,31 @@ def latest_tags(rows: pl.DataFrame, week_start: date) -> pl.DataFrame:
     )
 
 
-def attach_tags(ds: pl.DataFrame, tag_rows: dict[date, pl.DataFrame]) -> pl.DataFrame:
+def load_card_rows(path: Path, week_starts: list[date]) -> dict[date, pl.DataFrame]:
+    """上週是否用卡牌（第 7 節，tmp_tagger 產生）：套用週 W → 在 W − 1 週有卡牌局的玩家。
+    W − 1 週不完整（不在 manifest 的 apply_weeks）時不能判為 0 → DataCheckError。"""
+    meta_path = path.with_suffix(".json")
+    if not path.exists() or not meta_path.exists():
+        raise DataCheckError(f"找不到卡牌週檔 {rel(path)}，請先執行 python -m tmp_tagger.card")
+    known = set(json.loads(meta_path.read_text(encoding="utf-8"))["apply_weeks"])
+    missing = [str(w) for w in week_starts if str(w) not in known]
+    if missing:
+        raise DataCheckError(f"卡牌週檔沒有套用週 {missing}（前一週不在注單快取內），請補抓注單後重跑 python -m tmp_tagger.card")
+    rows = pl.read_parquet(path, columns=["apply_week", PLAYER])
+    return {w: rows.filter(pl.col("apply_week") == w).select(PLAYER).unique() for w in week_starts}
+
+
+def attach_tags(ds: pl.DataFrame, tag_rows: dict[date, pl.DataFrame], card_rows: dict[date, pl.DataFrame]) -> pl.DataFrame:
     """依決策點所在美東週 W 附加 week_index（= W）、TAG_ 慢層欄位與 SEG_ 分群欄位（只附加欄位）。
 
     week_index 是決策點自己的週；TAG_week_index 是實際取到的那筆標籤的週（< W 的最新一筆，無紀錄為空）。
+    TAG_card：W − 1 週（週一～週日）有卡牌局 → 1，否則 0（card_rows[W] 是那些玩家）。
     分群（8.1）：SEG_lifecycle = TAG_lifecycle、SEG_value = TAG_value_combined。
     """
+    cards = pl.concat([rows.select(PLAYER).with_columns(week_start=pl.lit(w), TAG_card=pl.lit(1, pl.Int8))
+                       for w, rows in card_rows.items()])
+    ds = ds.join(cards, on=[PLAYER, "week_start"], how="left", maintain_order="left") \
+        .with_columns(pl.col("TAG_card").fill_null(0))
     tags = pl.concat([latest_tags(rows, w).with_columns(week_start=pl.lit(w)) for w, rows in tag_rows.items()])
     week_idx = {w: iso_week_index(w) for w in tag_rows}
     prev_idx = {w: iso_week_index(w - timedelta(weeks=1)) for w in tag_rows}
@@ -527,6 +596,51 @@ def attach_tags(ds: pl.DataFrame, tag_rows: dict[date, pl.DataFrame]) -> pl.Data
         SEG_value=pl.col("TAG_value_combined"),
     )
     return ds.select(pl.exclude("_prev_idx"))
+
+
+# ---------------------------------------------------------------------------
+# 6.6：當手的玩家等級
+# ---------------------------------------------------------------------------
+def check_level_coverage(path: Path, days: list[date]) -> None:
+    """等級區間檔的期間（檔名的當地日，含頭尾）要涵蓋每個 build 日 D 與 D ＋ 1（session 可延到隔天 post_hours）。"""
+    m = LEVEL_FILE_DAYS.search(path.name)
+    if not m:
+        raise DataCheckError(f"等級區間檔名 {path.name} 沒有 _起_迄 日期")
+    start, end = (datetime.strptime(x, "%Y%m%d").date() for x in m.groups())
+    outside = [str(d) for d in days if d < start or d + timedelta(days=1) > end]
+    if outside:
+        raise DataCheckError(f"等級區間檔 {path.name} 涵蓋不到 {outside}；請用 loader/level_loader.py --per-level 抓更長的期間，"
+                             "並改 config.yaml 的 data.level_file")
+
+
+def check_supplements(cfg: dict, days: list[date]) -> None:
+    """build 前先查：等級區間檔涵蓋這些日子、卡牌週檔有這些日子所在週（缺了在第一段之前就停下）。"""
+    if not days:
+        return
+    check_level_coverage(level_path(cfg["data"]["level_file"]), days)
+    if not level_path(cfg["data"]["level_file"]).exists():
+        raise DataCheckError(f"找不到等級區間檔 {rel(level_path(cfg['data']['level_file']))}，"
+                             "請先執行 python loader/level_loader.py --per-level")
+    weeks = sorted({d - timedelta(days=d.weekday()) for d in days})
+    load_card_rows(card_tag_path(cfg["data"]["agent_code"], cfg["data"]["currency"], cfg["data"]["game_id"]), weeks)
+
+
+def load_level_rows(path: Path, players: pl.Series) -> pl.DataFrame:
+    if not path.exists():
+        raise DataCheckError(f"找不到等級區間檔 {rel(path)}，請先執行 python loader/level_loader.py --per-level")
+    return pl.read_parquet(path, columns=list(LEVEL_READ_COLUMNS)).join(players.unique().to_frame(), on=PLAYER, how="semi")
+
+
+def attach_slot_level(ds: pl.DataFrame, levels: pl.DataFrame) -> pl.DataFrame:
+    """SY_slotLevel：當手時間 t 落在 (上一級最後出現, 本級最後出現] 的那一級＝最後出現 ≥ t 的最低一級；
+    t 晚於最高一級的最後出現 → 最高一級；等級表沒有的玩家 → 缺值。只附加欄位，保持列序。"""
+    lv = levels.select(PLAYER, "level", _t=pl.col("last_utc").cast(pl.Datetime("us"))).sort("_t", "level")
+    q = ds.select(PLAYER, _t=pl.col("spin_ts").dt.convert_time_zone("UTC").dt.replace_time_zone(None)
+                  .cast(pl.Datetime("us"))).with_row_index("_i").sort("_t")
+    hit = q.join_asof(lv, on="_t", by=PLAYER, strategy="forward", check_sortedness=False)
+    top = levels.group_by(PLAYER).agg(_top=pl.col("level").max())
+    hit = hit.join(top, on=PLAYER, how="left").sort("_i")
+    return ds.with_columns(SY_slotLevel=pl.coalesce(hit["level"], hit["_top"]).cast(pl.Int64))
 
 
 # ---------------------------------------------------------------------------
@@ -663,8 +777,10 @@ def run_stage2(cfg: dict, meta: dict, provisional_arm: bool, store: StorePaths, 
     ds = pl.read_parquet(store.dataset_parts / "*.parquet", hive_partitioning=False)
     weeks = sorted(ds["week_start"].unique().to_list())
     tdir = tag_dir(cfg["data"]["agent_code"], cfg["data"]["currency"], cfg["data"]["game_id"])
-    ds = attach_tags(ds, load_tag_rows(tdir, weeks))
-    log.info("附加標籤與分群欄位：%.1fs", time.time() - tag_t)
+    ds = attach_slot_level(ds, load_level_rows(level_path(cfg["data"]["level_file"]), ds[PLAYER]))
+    ds = attach_tags(ds, load_tag_rows(tdir, weeks), load_card_rows(card_tag_path(
+        cfg["data"]["agent_code"], cfg["data"]["currency"], cfg["data"]["game_id"]), weeks))
+    log.info("附加等級、標籤與分群欄位：%.1fs", time.time() - tag_t)
 
     tags_now = current_tag_weeks(cfg)
     day_stats: dict[str, dict] = {str(d): {} for d in p.days}

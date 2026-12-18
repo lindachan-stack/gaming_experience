@@ -9,7 +9,7 @@
 
 - 第 10、11 節尚未實作；其他各節都有第 13 節的對應測試。
 - 可調參數放 `config.yaml`（第 3 節）；決策樹要放進 X 的欄位放 `model.yaml`（第 8 節）；0.1 的常數寫成程式中的具名常數。
-- 只讀快取，本專案不新增連 DB 的程式。bet_records 以 polars 逐日檔讀取；標籤讀 `tag_loader` 落地的快取。
+- 只讀快取，本專案不新增連 DB 的程式。bet_records 以 polars 逐日檔讀取；標籤讀 `tag_loader` 落地的快取；玩家等級讀 `level_loader --per-level` 的等級區間檔；上週是否用卡牌讀 `tmp_tagger` 由注單快取產生的週檔。
 - 特徵只能用開獎前已知的資訊（6.1）。
 - 逐手狀態與 Y 必須在完整逐手序列上算完，之後才能挑決策點、加權；之後只能篩選列或附加欄位，不得平移或重算（5.0）。
 - 不計算模組賠率表，模組 RTP 只用設計值；不使用現有分派規則。
@@ -26,7 +26,7 @@
 | 免費局／Jackpot | `bet_points = 0`，併入同玩家前一個付費手 |
 | BUY 手 | `game_mode = 19`；與一般付費手一樣計算，另以 `SY_isBuyFeature` 標示 |
 | 含 FreeGame 的手 | 付費手 `game_mode` 位元 2（Free）：3 = 一般手中 FreeGame、19 = BUY（必含）；是當手開獎結果，只用來算當手之前的 `GP_dailyRate_FREE_GAME` |
-| 金額單位 | `bet_points`、`prize`、`points`、`last_points` 是實際金額 × 100 的原始值，全程沒有除回去；金額特徵（`SY_bet`、`SY_balance`、`SY_first_balance`）與決策樹門檻同單位（÷ 100 才是 PHP），比值類特徵不受影響。暫無匯率計算需求：只讀 `data.currency` 一種幣別，金額不換算 |
+| 金額單位 | `bet_points`、`prize`、`points`、`last_points` 是實際金額 × 100 的原始值，全程沒有除回去；金額特徵（`SY_bet`、`SY_balance`、`SY_first_balance`、`GP_lastBet`、`NGP_dailyPeakBalance`）與決策樹門檻同單位（÷ 100 才是 PHP），比值類特徵不受影響。暫無匯率計算需求：只讀 `data.currency` 一種幣別，金額不換算 |
 | 倍數區間（`prize / bet`） | NO_WIN：0；TINY：0–1；SMALL：1–7；MEDIUM：7–30；BIG：≥ 30（左閉右開） |
 | 水池週期 | 日：美東 0 點重置（與遊戲端 gamePotSave 一致） |
 | 決策點 | 每個 session 第 0、20、40… 手；Y 窗口 = 之後 20 手，不重疊 |
@@ -54,6 +54,8 @@
 |---|---|---|
 | bet_records | `data/bet_records/bet_records_TCG_22071_tz+0/`（UTC 日檔） | UTC 2026-08-01 起，逐日累積 |
 | 週標籤 | `data/tags/dwt_player_game_tag_wi_test_TCG_PHP_22071_lag1w_asof/`（每個套用週一檔） | 標籤自 202619（05-04 起），所有玩家 |
+| 上週是否用卡牌 | `data/tags/card_lastweek_TCG_PHP_22071.parquet`／`.json`（`tmp_tagger/card.py` 由注單快取產生） | 前一週整週在注單快取內的套用週 |
+| 玩家等級 | `data/level/` 中 `config.yaml` `data.level_file` 指定的「玩家 × 等級」區間檔（`loader/level_loader.py --per-level`） | 檔名的當地日期間（UTC−4） |
 
 ---
 
@@ -71,9 +73,12 @@ gaming_experience/
 │   ├── tag_loader.py                 # 週標籤
 │   ├── level_loader.py               # 玩家等級表：每個當地日（UTC−4）× 玩家的第一版／最後一版、等級門檻；--intervals 產生等級區間表
 │   └── bet_minute_loader.py          # 全部遊戲的玩家 × 分鐘付費下注（UTC 日檔；重建等級用）
+├── tmp_tagger/                       # 週標籤表還沒有的標籤，暫時由注單快取補（正式標籤表有了就移除）
+│   ├── card.py                       # 上週是否用卡牌 → data/tags/card_lastweek_…（第 7 節 TAG_card）
+│   └── tests/
 ├── data/                             # 原始快取（刪了要重抓）
 │   ├── bet_records/
-│   ├── tags/
+│   ├── tags/                         # 週標籤快取；card_lastweek_…（tmp_tagger 產生）
 │   ├── level/                        # SlotLevelPool_level_…（玩家 × 等級：上一級最後時間、本級最後／最早時間）、level_thresholds_…
 │   └── reference/                    # example_gamePotSave.json
 ├── feel_trainer/                      # 程式與設定，不放產出
@@ -214,7 +219,7 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
   ④ 抽決策點              5.4
   ⑤ 附加權重 w_cap        5.5
   ⑥ 計算特徵              第 6 節
-  → 附加標籤（第 7 節）→ 依 session_date 一天一檔寫入逐日 dataset（store.py）→ 刪除暫存
+  → 附加等級（6.6）、標籤（第 7 節）→ 依 session_date 一天一檔寫入逐日 dataset（store.py）→ 刪除暫存
 ```
 
 錯誤做法：先挑決策點，再對剩下的列往後平移算 Y。此時「往後 20 列」是之後 20 個決策點，標籤會錯且不會報錯。
@@ -223,8 +228,8 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 
 某天在下列情況視為過期、下次 build 自動重建；run／evaluate 遇到缺或過期的日子會停下、請先 build：
 
-- build 相關設定（`data.pre_hours`、`post_hours`、`labels`、`weighting`、`features`、`modules.version_map`）或 `pipeline/data.py`、`build.py` 的內容改了（含註解）。
-- 用到的注單日檔或標籤週重抓過（列數或最後 ETL 時間不同）。
+- build 相關設定（`data.pre_hours`、`post_hours`、`level_file`、`labels`、`weighting`、`features`、`modules.version_map`）或 `pipeline/data.py`、`build.py` 的內容改了（含註解）。
+- 用到的注單日檔或標籤週重抓過（列數或最後 ETL 時間不同），或卡牌週檔該週的玩家數、列數不同（重跑 `tmp_tagger`）。
 - 建置時注單快取尾端不足（R7 後段不足，該日有 session 因看不完 Y 被截掉），而現在的快取已經補上。快取沒有變長時重建結果相同，不算過期。
 
 ### 5.1 讀取與逐手序列
@@ -253,8 +258,9 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 
 | 週期 | 分組 | 累計內容 |
 |---|---|---|
-| 日 | 玩家 × 美東日期 | 手數、各倍數區間次數、含 FreeGame 的手數、Σbet、Σprize |
-| session | 玩家 × session | 序號、第一手的 `balance_before` |
+| 日 | 玩家 × 美東日期 | 手數、各倍數區間次數、含 FreeGame 的手數、Σbet、Σprize、升注與降注次數、各手 `balance_before` 與 `balance_after` 的最高值 |
+| session | 玩家 × session | 序號、第一手的 `balance_before`、連續 NO_WIN 手數、上一個非 BUY 手的 `bet` |
+| 不分週期 | 玩家 | 上一個付費手的時間 |
 
 ### 5.3 Session 與 Y
 
@@ -288,7 +294,7 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 
 ### 6.1 原則
 
-- 在決策點「下注後、開獎前」計算：可用 5.2 的狀態與當手 `bet`、`balance_before`、`is_buy`；不可用當手 `prize`、`balance_after`、`is_free`。
+- 在決策點「下注後、開獎前」計算：可用 5.2 的狀態與當手 `spin_ts`、`bet`、`balance_before`、`is_buy`；不可用當手 `prize`、`balance_after`、`is_free`。
 - dataset 的快層欄位 = `model.yaml` `fast` 列出的欄位，含註解掉、暫不放進 X 的（目前 `GP_flag_dryLong`、`NGP_flag_coldLoss`）；`model.yaml` 沒列的不產生。
 - 前綴：`GP_` 水池（只用當手之前的手）、`SY_` 系統端狀態、`NGP_` 兩者組合。
 - 水池特徵只用日週期的 count 與 mean；不使用前一個月。
@@ -325,6 +331,27 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 | `SY_first_balance` | 本 session 第一手下注前的 balance（整個 session 固定） |
 | `NGP_dailyTotalWinToBet` | 今日到當手之前的 Σprize（遊戲端 gamePotSave `totalWin` 的日版本）÷ `SY_bet` |
 
+### 6.5 上一手與今日注額
+
+對應遊戲端 gamePot 可每手更新的欄位；`GP_` 只用當手之前的手（間隔秒數用當手時間），`NGP_dailyPeakBalance` 另用當手下注前餘額。
+
+| 特徵 | 算法 |
+|---|---|
+| `GP_noWinStreak` | 本 session 當手之前連續 NO_WIN 的手數（session 第一手 = 0）；BUY 手照常計入 |
+| `GP_lastSpinGapSec` | 距同玩家上一個付費手的秒數，不因 session 或日期歸零；上限 `pre_hours`（超過或之前沒有付費手 → 上限）。上限等於讀取範圍往前多讀的長度，dataset 的手往前 `pre_hours` 內的付費手一定讀得到，一天的值與 build 一次建幾天無關 |
+| `GP_lastBet` | 本 session 上一個非 BUY 手的 `bet`（BUY 手的下注額是購買價，不是注額檔位）；session 內之前沒有非 BUY 手 → 缺值 |
+| `NGP_dailyPeakBalance` | 今日最高餘額：今日當手之前各手 `balance_before` 與 `balance_after`（之前各手已開獎）、當手 `balance_before` 的最高值；不會缺值（今日首手 = 當手 `balance_before`） |
+| `GP_dailyBetUpCount`、`GP_dailyBetDownCount` | 今日當手之前，非 BUY 手的 `bet` 比今日前一個非 BUY 手高／低的次數；當手這一次的升降不算（可由 `SY_bet` 與 `GP_lastBet` 看出） |
+
+### 6.6 玩家等級
+
+| 特徵 | 算法 |
+|---|---|
+| `SY_slotLevel` | 當手時間 t 落在「玩家 × 等級」區間 (上一級最後出現, 本級最後出現] 的那一級，即最後出現 ≥ t 的最低一級；t 晚於最高一級的最後出現 → 最高一級；等級表沒有該玩家 → 缺值 |
+
+- 區間檔是等級表在整段期間每位玩家每個等級最後出現的時間（UTC），build 合併各桶後依決策點附加。檔名的期間（當地日，含頭尾）要涵蓋每個 build 日與隔天，否則 build 在讀注單前停下。
+- 限制：等級表只在玩家有動作時記錄，升級到第一次被記錄之間有空窗（實測約 1/4 的下注落在空窗）；用「最後出現」切，空窗中的下注會拿到之後才記錄到的等級，而之後有沒有被記錄取決於玩家有沒有繼續玩，和 Y 相關。改用「最早出現」（區間檔的 `first_utc`）可避免，但會把升級前的下注判成較低等級。
+
 ---
 
 ## 7. 慢層標籤
@@ -335,12 +362,15 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 | `lifecycle` | `TAG_lifecycle`：一般、新手、下滑、活躍、回流（流失併入回流） |
 | `value` | `TAG_value_combined`：本週無下注、低、中、高、手數過低、無紀錄（one-hot 只取低／中／高） |
 | `lifecycle_value` | 以上兩欄 |
+| `card` | `TAG_card`：決策週 W 的前一週（W − 1，美東週一～週日）有卡牌局 → 1，否則 0 |
+| `all` | `TAG_lifecycle`、`TAG_value_combined`、`TAG_card` |
 
 - 決策點所在美東週為 W，取該玩家 `week_index` < W 的**最新一筆**（含補零列）。
 - 完全沒有紀錄 → `TAG_lifecycle` = 新手、`TAG_value_combined` = 無紀錄。
 - 流失併入回流：dataset 與 build 報告保留原本六類；run、evaluate 讀入時依 `config.yaml` 的 `regroup` 把 `TAG_lifecycle` 與 `SEG_lifecycle` 的流失改成回流，X、傾向分數、分群都只看到五類。改 `regroup` 不用重新 build，要重跑 run。
 - 只讀 `member_account`、`week_index`、`is_zero_fill`、`lifecycle_tag`、`value_combined_tag`。
-- 寫入 dataset 的欄位：`TAG_lifecycle`、`TAG_value_combined`（X），以及 `TAG_source`（W-1／更早／無紀錄）、`TAG_week_index`（取到的那筆標籤的週；決策週 W 本身存為索引 `week_index`）、`TAG_is_zero_fill`。
+- `TAG_card` 不在週標籤表，暫由 `tmp_tagger/card.py` 從注單快取補：卡牌局 = `game_version` 以 `{game_id}_card` 開頭、`bet_points` = 0 的列，依美東時間歸週；只有 W − 1 週整週在注單快取內的套用週才寫入週檔（manifest 的 `apply_weeks`），build 遇到不在其中的週會停下，不把沒出現的玩家判為 0。
+- 寫入 dataset 的欄位：`TAG_lifecycle`、`TAG_value_combined`、`TAG_card`（X），以及 `TAG_source`（W-1／更早／無紀錄）、`TAG_week_index`（取到的那筆標籤的週；決策週 W 本身存為索引 `week_index`）、`TAG_is_zero_fill`。
 - 報告列出：取到 W − 1 週、更早週、無紀錄的人數與流失率。
 
 ---
@@ -553,16 +583,21 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 | `GP_dailyRtp` | 1.4167 | `NGP_dailyTotalWinToBet` | 4.25（850 ÷ 200） |
 | `GP_dailyRate_MEDIUM_PLUS` | 0.1667 | `GP_dailyNoWin_x_spins` | 1.2973 |
 | `GP_dailyRate_FREE_GAME` | 0 | `GP_flag_dryLong`、`NGP_flag_coldLoss` | 0、0 |
+| `GP_noWinStreak` | 2（第 4、5 手） | `GP_lastBet` | 100 |
+| `GP_lastSpinGapSec` | 60 | `NGP_dailyPeakBalance` | 10,450（第 3 手開獎後；當手 10,250 較低） |
+| `GP_dailyBetUpCount`、`GP_dailyBetDownCount` | 0、0 | | |
 
 另外驗證：
 
-- 預期表的欄位 = dataset 的全部快層欄位。
+- 預期表的欄位 = dataset 的全部快層欄位（`SY_slotLevel` 除外，合併後才附加）。
 - 第 6 手 prize 改為 0 或 100,000 → 第 6 手特徵全部不變。
 - 美東日界：UTC 03:59 與 04:01（8 月）兩手 → 第二手 `GP_dailySpinCount` = 0；1 月以 UTC 05:00 為界。
 - 多條件：連續 120 手 NO_WIN、`SY_first_balance` 10,000、`SY_balance` 6,000 → 兩個旗標皆 1。
 - BUY 手：第 3 手改 `game_mode = 19` → 第 6 手水池特徵不變；第 3 手 `SY_isBuyFeature` = 1。
 - FreeGame：第 3 手 `game_mode = 3` → 第 6 手 `GP_dailyRate_FREE_GAME` = 1/6、第 3 手 = 0；第 6 手（當手）`game_mode = 3` → 第 6 手特徵全部不變。
 - 新 session 第一手 `balance_before` 8,000 → 該 session 各手 `SY_first_balance` = 8,000，`session_spin_idx` 從 0 起。
+- 6.5：贏分 0、0、50、0、0、0、（隔 2 小時）0 → `GP_noWinStreak` 0、1、2、0、1、2、0。注額 100、BUY 5,000、300、200、（隔 100 分鐘）400 → `GP_lastBet` 缺、100、100、300、缺。間隔 2 分、120 分、7 小時 → `GP_lastSpinGapSec` 上限、120、7,200、上限（`pre_hours` 6）。美東 23:58 起四手（跨午夜仍同 session）→ `NGP_dailyPeakBalance` 1,000、1,000、1,800、1,800；兩手之間儲值、當手餘額 5,000 → 5,000。非 BUY 注額 100、200、200、100、（BUY）、300、300 → 升注 0、0、1、1、1、1、2，降注 0、0、0、0、1、1、1。
+- 6.6：等級 3 最後出現 14:00、等級 5 最後出現 16:00（UTC）→ 09:00、14:00 為 3；14:01、20:00 為 5；等級表沒有的玩家 → 缺值；保持輸入順序。區間檔 `_20260901_20261027` 涵蓋 09-01～10-26 的 build 日，10-27、08-31 → 停下。
 
 **Y 與決策點**
 
@@ -580,13 +615,13 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 **權重、標籤、分桶**
 
 - 同一天 100 個決策點、cap 50 → 全部保留，每筆 `w_cap` = 0.5；30 個 → 每筆 1；Y 與特徵不變。
-- 標籤（W = 202635）：有 202634 → 取 202634；最新為 202625 → 取 202625 的值；最新為 202630 補零列「流失」→ 流失；202635 以後的列不得使用；完全無紀錄 → 新手、無紀錄。
+- 標籤（W = 202635）：有 202634 → 取 202634；最新為 202625 → 取 202625 的值；最新為 202630 補零列「流失」→ 流失；202635 以後的列不得使用；完全無紀錄 → 新手、無紀錄。卡牌週檔有該玩家 → `TAG_card` = 1，其他 0；套用週不在 manifest → 停下。
 - 同一玩家只在同一桶；分桶前後總列數相同。
 
 ### 13.1a `test_store.py`
 
 - 日期依連續區段分組；指紋只隨 build 相關設定改變（期間、`compute`、`tree` 不影響；旗標門檻 `features.derived` 會）；`config.yaml` 的 `features` 只有兩個旗標的門檻。
-- 某天：沒有檔案 → 還沒建；指紋不同 → 設定或程式已改；建置時用到的注單日檔列數、或標籤週的列數／最後 ETL 時間與現在的 manifest 不同 → 快取已重抓；都相同 → 可用。
+- 某天：沒有檔案 → 還沒建；指紋不同 → 設定或程式已改（換 `level_file` 也算）；建置時用到的注單日檔列數、或標籤週的列數／最後 ETL 時間、或卡牌週檔該週的玩家數／列數與現在不同 → 快取已重抓（別週的卡牌變動不影響）；都相同 → 可用。
 - 建置時快取尾端不足而被截尾的日子：快取補上後 → 過期；同一次 build 中尾端看得完的日子、或快取沒有變長時 → 可用。
 - dataset 簽章：同一批日子順序無關；任一天重建就不同。
 - 讀指定日子的 dataset；缺日子 → 報錯。所有引用某 build 的日子都重建後，該 build 紀錄刪除。
@@ -634,4 +669,5 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 - `test_five.py`：9.4 的子規則、挑位置與各補位選項。
 - `test_cli.py`：evaluate 只讀驗證期間的日子；run 讀訓練期間與驗證期間；讀入時套用 `regroup`。
 - `test_level_intervals.py`：等級區間表（`loader/level_loader.py`）：錨點 10:00:30 的 totalBet 含該分鐘下注、之後一分鐘的下注跨過門檻 → 下一分鐘起升級；錨點之前倒推；沒有錨點的玩家不出現、查詢回 null 且保持順序；錨點互相矛盾時等級不倒退；每個錨點重設偏移。
+- `tmp_tagger/tests/test_card.py`：卡牌局依美東週歸週、套用到下一週（UTC 週一 03:00 = 美東週日 23:00 屬前一週）；一般版本的免費局、卡牌版本的付費手不算；只有整週在注單快取內的週才算完整（UTC 08-01～10-27 → 套用週 08-10～10-26）。
 - 頁面與交付檔的測試在 `reporter/tests/`（本機）。

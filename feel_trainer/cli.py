@@ -57,7 +57,7 @@ def _run_days(cfg: dict) -> tuple[list[date], list[date]]:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    from feel_trainer.pipeline.build import run_stage2
+    from feel_trainer.pipeline.build import check_supplements, run_stage2
     from feel_trainer.pipeline.report import write_build_report, write_data_quality_report
     from feel_trainer.pipeline.store import load_dataset
 
@@ -77,6 +77,11 @@ def cmd_build(args: argparse.Namespace) -> int:
         log.info("  %s：%s", reason, ", ".join(str(d) for d in todo if status[d] == reason))
 
     fp = fingerprint(cfg)
+    try:
+        check_supplements(cfg, todo)
+    except DataCheckError:
+        log.exception("資料檢查未通過，中止")
+        return 1
     if todo and rp.state_debug.exists():
         shutil.rmtree(rp.state_debug)  # 只清本程式自己產生的除錯輸出
     for first, last in contiguous_ranges(todo):

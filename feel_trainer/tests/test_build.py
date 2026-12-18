@@ -21,8 +21,12 @@ from feel_trainer.pipeline.build import (
     add_features,
     add_stats,
     add_weights,
+    LEVEL_FEATURES,
+    attach_slot_level,
     attach_tags,
     build_spin_table,
+    check_level_coverage,
+    load_card_rows,
     decision_table,
     merge_free_spins,
     raw_row_stats,
@@ -40,6 +44,7 @@ from feel_trainer.pipeline.data import (
     write_buckets,
 )
 
+SPIN_FEATURES = [f for f in FEATURES if f not in LEVEL_FEATURES]   # add_features 產生的（SY_slotLevel 合併後才附加）
 VMAP = {"v_umb": "保護傘", "v_base": "原模組", "v_high": "高倍數", "v_high2": "高倍數"}
 T0 = datetime(2026, 8, 18, 10, 0, tzinfo=ET)
 DAY = T0.date()
@@ -176,15 +181,18 @@ def test_pool_features_example():
         "GP_flag_dryLong": 0, "NGP_flag_coldLoss": 0, "GP_dailyRate_FREE_GAME": 0.0,
         "SY_bet": 200, "SY_isBuyFeature": 0, "SY_first_balance": 10_000, "SY_balance": 10_250, "SY_balanceToBet": 51.25,
         "NGP_dailyTotalWinToBet": 4.25,
+        # 第 4、5 手未中 → 連續 2 手；上一手注額 100、間隔 60 秒；今日最高餘額 = 第 3 手開獎後 10_450（當手 10_250 較低）；注額沒變過
+        "GP_noWinStreak": 2, "GP_lastBet": 100, "GP_lastSpinGapSec": 60, "NGP_dailyPeakBalance": 10_450,
+        "GP_dailyBetUpCount": 0, "GP_dailyBetDownCount": 0,
     }
     for k, v in expected.items():
         assert f[k] == pytest.approx(v, abs=1e-4), k
-    assert set(expected) == set(FEATURES)
+    assert set(expected) == set(FEATURES) - set(LEVEL_FEATURES)   # SY_slotLevel 在合併後由等級區間附加
 
 
 def test_free_game_rate_uses_previous_spins_only():
     """第 3 手中 FreeGame → 第 6 手 1/6；當手（第 6 手）中 FreeGame 不改變任何特徵。"""
-    keys = list(FEATURES)
+    keys = SPIN_FEATURES
     f = features_at(pool_raw(free_at=(3,)), 6)
     assert f["GP_dailyRate_FREE_GAME"] == pytest.approx(1 / 6)
     assert features_at(pool_raw(free_at=(3,)), 3)["GP_dailyRate_FREE_GAME"] == 0.0
@@ -196,7 +204,7 @@ def test_free_game_rate_uses_previous_spins_only():
 @pytest.mark.parametrize("last_prize", [0, 100_000])
 def test_features_only_use_previous_spins(last_prize):
     base, changed = features_at(pool_raw(), 6), features_at(pool_raw(last_prize), 6)
-    assert {k: base[k] for k in FEATURES} == {k: changed[k] for k in FEATURES}
+    assert {k: base[k] for k in SPIN_FEATURES} == {k: changed[k] for k in SPIN_FEATURES}
 
 
 def test_gp_ignores_current_spin_ngp_uses_it():
@@ -510,7 +518,7 @@ def test_latest_tag_per_player_before_decision_week():
     })
     w = date(2026, 8, 24)                                   # ISO 202635 的週一
     ds = pl.DataFrame({"member_account": ["a", "b", "c", "d", "e"], "week_start": [w] * 5})
-    got = {r["member_account"]: r for r in attach_tags(ds, {w: rows}).iter_rows(named=True)}
+    got = {r["member_account"]: r for r in attach_tags(ds, {w: rows}, {w: pl.DataFrame({"member_account": ["a"]})}).iter_rows(named=True)}
     assert (got["a"]["TAG_lifecycle"], got["a"]["TAG_value_combined"], got["a"]["TAG_source"]) == ("活躍", "高", "W-1")
     assert (got["b"]["TAG_lifecycle"], got["b"]["TAG_week_index"], got["b"]["TAG_source"]) == ("活躍", 202625, "更早")
     assert (got["c"]["TAG_lifecycle"], got["c"]["TAG_is_zero_fill"]) == ("流失", 1)
@@ -520,6 +528,7 @@ def test_latest_tag_per_player_before_decision_week():
     # 分群（8.1）：SEG_ = 取到的 TAG_，含無紀錄的預設值；d 不得用 202635、202636 的「高」
     assert {k: (r["SEG_lifecycle"], r["SEG_value"]) for k, r in got.items()} == {
         "a": ("活躍", "高"), "b": ("活躍", "中"), "c": ("流失", "本週無下注"), "d": ("一般", "低"), "e": ("新手", "無紀錄")}
+    assert {k: r["TAG_card"] for k, r in got.items()} == {"a": 1, "b": 0, "c": 0, "d": 0, "e": 0}
 
 
 def test_prepare_day_dedups_and_flags_buy_and_free():
@@ -606,3 +615,100 @@ def test_dataset_column_naming_and_order():
     assert [g for g in runs if g != "-"] == ["GP", "SY", "NGP", "TAG", "SEG"]   # 每個前綴各自連續、依此順序
     assert [c for c, g in zip(DATASET_COLUMNS, groups) if g in ("GP", "SY", "NGP")] == list(FEATURES)   # 快層只有 FEATURES
     assert "dom_share" not in DATASET_COLUMNS and "arm_ratio" in DATASET_COLUMNS
+
+
+# ---------------------------------------------------------------------------
+# 上一手與今日注額（6.5）、等級（6.6）、卡牌標籤（第 7 節）
+# ---------------------------------------------------------------------------
+def history_raw(specs: list[tuple]) -> pl.DataFrame:
+    """specs：(距 T0 分鐘, bet, prize, points, is_buy)；last_points = points − bet ＋ prize。"""
+    return make_raw([{"ts": T0 + timedelta(minutes=m), "bet_points": b, "prize": z, "points": pt,
+                      "last_points": pt - b + z, "is_buy": buy} for m, b, z, pt, buy in specs])
+
+
+def column_at(raw: pl.DataFrame, col: str, **kw) -> list:
+    p = params(**kw)
+    spins, _ = build_spin_table(raw, p)
+    return add_features(spins, p)[col].to_list()
+
+
+def test_no_win_streak_counts_previous_spins_and_resets_by_session():
+    """第 0–5 手贏分 0, 0, 50, 0, 0, 0；第 6 手隔 2 小時（新 session）→ 歸零。當手的開獎不算。"""
+    raw = history_raw([(0, 100, 0, 9_000, False), (1, 100, 0, 9_000, False), (2, 100, 50, 9_000, False),
+                       (3, 100, 0, 9_000, False), (4, 100, 0, 9_000, False), (5, 100, 0, 9_000, False),
+                       (125, 100, 0, 9_000, False)])
+    assert column_at(raw, "GP_noWinStreak") == [0, 1, 2, 0, 1, 2, 0]
+
+
+def test_last_bet_skips_buy_and_resets_by_session():
+    raw = history_raw([(0, 100, 0, 9_000, False), (1, 5_000, 0, 9_000, True), (2, 300, 0, 9_000, False),
+                       (3, 200, 0, 9_000, False), (100, 400, 0, 9_000, False)])
+    assert column_at(raw, "GP_lastBet") == [None, 100, 100, 300, None]
+
+
+def test_last_spin_gap_is_capped_at_pre_hours():
+    """距同玩家上一個付費手的秒數，不因 session 歸零；超過 pre_hours（或之前沒有手）記 pre_hours。"""
+    raw = history_raw([(0, 100, 0, 9_000, False), (2, 100, 0, 9_000, False), (122, 100, 0, 9_000, False),
+                       (122 + 7 * 60, 100, 0, 9_000, False)])
+    six = 6 * 3600
+    assert column_at(raw, "GP_lastSpinGapSec", spin_gap_cap=timedelta(hours=6)) == [six, 120, 7_200, six]
+
+
+def test_daily_peak_balance_includes_current_balance_before():
+    """今日之前各手下注前與開獎後餘額、與當手下注前餘額的最高值（不會缺值）；美東 0 點歸零（跨午夜仍同 session）。"""
+    late = datetime(2026, 8, 18, 23, 58, tzinfo=ET)
+    raw = make_raw([
+        {"ts": late, "bet_points": 100, "prize": 0, "points": 1_000, "last_points": 900},
+        {"ts": late + timedelta(minutes=1), "bet_points": 100, "prize": 1_000, "points": 900, "last_points": 1_800},
+        {"ts": late + timedelta(minutes=3), "bet_points": 100, "prize": 0, "points": 1_800, "last_points": 1_700},
+        {"ts": late + timedelta(minutes=4), "bet_points": 100, "prize": 0, "points": 1_700, "last_points": 1_600},
+    ])
+    assert column_at(raw, "NGP_dailyPeakBalance") == [1_000, 1_000, 1_800, 1_800]
+    up = make_raw([{"ts": late, "bet_points": 100, "prize": 0, "points": 1_000, "last_points": 900},
+                   {"ts": late + timedelta(minutes=1), "bet_points": 100, "prize": 0, "points": 5_000, "last_points": 4_900}])
+    assert column_at(up, "NGP_dailyPeakBalance") == [1_000, 5_000]          # 兩手之間儲值 → 當手餘額就是最高
+
+
+def test_daily_bet_changes_skip_buy_and_exclude_current_spin():
+    """非 BUY 手注額 100 → 200 → 200 → 100 →（BUY 5000）→ 300：到第 5 手之前升 1 次、降 1 次；當手的升注不算。"""
+    raw = history_raw([(0, 100, 0, 9_000, False), (1, 200, 0, 9_000, False), (2, 200, 0, 9_000, False),
+                       (3, 100, 0, 9_000, False), (4, 5_000, 0, 9_000, True), (5, 300, 0, 9_000, False),
+                       (6, 300, 0, 9_000, False)])
+    assert column_at(raw, "GP_dailyBetUpCount") == [0, 0, 1, 1, 1, 1, 2]
+    assert column_at(raw, "GP_dailyBetDownCount") == [0, 0, 0, 0, 1, 1, 1]
+
+
+def test_slot_level_from_level_intervals():
+    """區間 (上一級最後出現, 本級最後出現]；最後出現之後仍是最高的那級；等級表沒有的玩家 → 缺值。"""
+    utc = lambda h, m=0: datetime(2026, 8, 18, h, m)  # noqa: E731
+    levels = pl.DataFrame({"member_account": ["p1", "p1"], "level": [3, 5],
+                           "prev_level_last_utc": [None, utc(14)], "last_utc": [utc(14), utc(16)]},
+                          schema_overrides={"prev_level_last_utc": pl.Datetime("ns"), "last_utc": pl.Datetime("ns")})
+    et = lambda h, m=0: datetime(2026, 8, 18, h, m, tzinfo=timezone.utc).astimezone(ET)  # noqa: E731
+    ds = pl.DataFrame({"member_account": ["p1", "p1", "p1", "p1", "p2"],
+                       "spin_ts": [et(9), et(14), et(14, 1), et(20), et(12)]}) \
+        .with_columns(pl.col("spin_ts").dt.convert_time_zone(TZ))
+    got = attach_slot_level(ds, levels)
+    assert got["SY_slotLevel"].to_list() == [3, 3, 5, 5, None]
+    assert got["member_account"].to_list() == ds["member_account"].to_list()    # 保持輸入順序
+
+
+def test_level_file_must_cover_build_days(tmp_path):
+    path = tmp_path / "SlotLevelPool_level_X_PHP_20260901_20261027.parquet"
+    check_level_coverage(path, [date(2026, 9, 1), date(2026, 10, 26)])
+    with pytest.raises(DataCheckError):
+        check_level_coverage(path, [date(2026, 10, 27)])      # 隔天 12:00 前的手要查得到等級
+    with pytest.raises(DataCheckError):
+        check_level_coverage(path, [date(2026, 8, 31)])
+
+
+def test_card_rows_require_the_week_in_manifest(tmp_path):
+    import json
+    w = date(2026, 8, 24)
+    pl.DataFrame({"apply_week": [w, w + timedelta(weeks=1)], "member_account": ["a", "b"], "card_rows": [3, 1]}) \
+        .write_parquet(tmp_path / "card.parquet")
+    (tmp_path / "card.json").write_text(json.dumps({"apply_weeks": {str(w): {"players": 1, "rows": 3}}}))
+    got = load_card_rows(tmp_path / "card.parquet", [w])
+    assert got[w]["member_account"].to_list() == ["a"]
+    with pytest.raises(DataCheckError):
+        load_card_rows(tmp_path / "card.parquet", [w + timedelta(weeks=1)])   # 該週不完整（不在 manifest）

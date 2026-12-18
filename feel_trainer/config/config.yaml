@@ -13,6 +13,7 @@ data:
   valid_end: "2026-10-18"            # 美東；驗證期間最後一天（含）；AUC、葉子 × 版本留存率都在驗證期間計算
   pre_hours: 6                       # 往前多讀：判斷午夜後的手是否接續前一天的 session（是 → 整段歸前一天）
   post_hours: 12                     # 截尾：session 須在起點隔天 0 點 + 此值前結束，否則整段不抽
+  level_file: SlotLevelPool_level_FCTCG3001_PHP_20260901_20261027.parquet   # data/level/ 的「玩家 × 等級」區間（SY_slotLevel）；期間要涵蓋 build 日與隔天
 
 compute:                             # 只影響速度與記憶體
   n_buckets: 48                      # 一次 build 讀 5 天以上 16 桶、14 天以上 32 桶、20 天以上 48 桶

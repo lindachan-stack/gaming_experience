@@ -62,6 +62,9 @@ def test_fingerprint_changes_with_build_settings_only():
     assert st.fingerprint(other) == fp                       # 期間、運算、建模設定不影響決策點
     other["labels"]["return_window_hours"] = 48
     assert st.fingerprint(other) != fp
+    other = copy.deepcopy(cfg)
+    other["data"]["level_file"] = "SlotLevelPool_level_X_PHP_20260901_20261130.parquet"
+    assert st.fingerprint(other) != fp                       # 換等級區間檔 → SY_slotLevel 可能不同
 
 
 def test_day_status_ok_missing_and_stale(env):
@@ -83,6 +86,18 @@ def test_tag_refetch_makes_day_stale(env):
     tags = paths.tag_dir("TCG", "PHP", "22071")
     pl.DataFrame({"apply_week_start": ["2026-09-21"], "actual_rows": [101],
                   "max_etl_time": ["2026-10-20 00:00:00"]}).write_csv(tags / "_manifest.csv")
+    assert st.day_status(cfg, store, [D1])[D1] == "標籤快取已重抓"
+
+
+def test_card_tag_rerun_makes_day_stale(env):
+    """tmp_tagger 的卡牌週檔（該日所在套用週的玩家數／列數）變了 → 標籤快取已重抓。"""
+    import json
+    cfg, store = env
+    write_day(cfg, store, D1, "b1")
+    card = paths.card_tag_path("TCG", "PHP", "22071").with_suffix(".json")
+    card.write_text(json.dumps({"apply_weeks": {"2026-09-28": {"players": 5, "rows": 9}}}))
+    assert st.day_status(cfg, store, [D1])[D1] == st.OK          # 別週的變動不影響
+    card.write_text(json.dumps({"apply_weeks": {"2026-09-21": {"players": 5, "rows": 9}}}))
     assert st.day_status(cfg, store, [D1])[D1] == "標籤快取已重抓"
 
 

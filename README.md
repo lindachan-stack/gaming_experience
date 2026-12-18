@@ -27,7 +27,8 @@ python loader/tag_loader.py --start 2026-09-28 --end 2026-10-05          # 週�
 python loader/level_loader.py --start 2026-09-26 --end 2026-10-27        # 玩家等級：當地日（UTC−4）[start, end)，一天約 3 分鐘
 python loader/bet_minute_loader.py --start 2026-09-26 --end 2026-10-27   # 全遊戲分鐘下注：UTC 日期 [start, end)，一次查 7 天
 python loader/level_loader.py --start 2026-09-26 --end 2026-10-27 --intervals   # 等級區間表：用上面兩份快取，不連 DB
-python loader/level_loader.py --start 2026-09-01 --end 2026-10-27 --per-level   # 玩家 × 等級的最早／最後出現時間：整段一次查
+python loader/level_loader.py --start 2026-09-01 --end 2026-10-27 --per-level   # 玩家 × 等級的最早／最後出現時間：整段一次查（SY_slotLevel 用這份，檔名填進 config.yaml data.level_file）
+python -m tmp_tagger.card                                                 # 上週是否用卡牌（TAG_card）：由整個注單快取產生，不連 DB；補抓注單後重跑
 ```
 
 驗證期間最後一天是 D（美東）時，注單要抓到 UTC D + 2 天（隔天 12:00 前結束的 session ＋ 24 小時的 Y）。
