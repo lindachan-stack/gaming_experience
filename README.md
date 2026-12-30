@@ -57,10 +57,10 @@ python -m tmp_tagger.card                                                 # 上�
 | `output/{run}/summary.json` | **實驗比較**：各實驗的 AUC（95% 區間、與基準 all／無的差距）與中高葉子佔比 |
 | `output/{run}/model/{split}/tag_{tags}/` | 每個實驗：`tree_rules.json`、`valid_predictions.parquet`、`leaf_confidence.json`、`five_feelings.json`、`five_feelings_2.json`、`evaluation/`（三種葉子的統計、合併節點、補位） |
 | `data_modeling/TCG_PHP_22071/dataset/` | 逐日 dataset：`{日期}.parquet`（決策點）、`{日期}.json`（指紋、逐日統計）、`builds/`（每次 build 的紀錄） |
-| `result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/build/` | 資料檢查與 build 報告（`fast_slow` = 快層＋慢層的實驗） |
+| `result/train_…/build/` | 資料檢查與 build 報告（dataset 層級，快層與快＋慢層共用） |
 | `release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/` | 上線版本封存（本機）：重現步驟在該資料夾的 `README.md` |
 
-頁面（`result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/summary.html`、每個實驗一頁）與交付檔（同一個資料夾的 `deliver/`）由本機的 `reporter/` 產生。`model.yaml` 的 `fast_splits`、`experiments_fast`（快層分層的決策樹比較）由本機的 `fast_tagger/` 執行（`python -m fast_tagger.cli all`），結果在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/{agent_code}_{currency}_{game_id}/fast/train_…/`。
+頁面（`result/train_…/fast_slow/summary.html`、每個實驗一頁）與交付檔（`result/train_…/deliver/`：每個實驗一個資料夾，加上共用的 `pick_arm.py`、tag_data、特徵計算說明）由本機的 `reporter/` 產生。`model.yaml` 的 `fast_splits`、`experiments_fast`（快層分層的決策樹比較）由本機的 `fast_tagger/` 執行（`python -m fast_tagger.cli all`），結果在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/train_…/fast/`。
 
 ## 檢查程式與資料
 

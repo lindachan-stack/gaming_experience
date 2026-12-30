@@ -10,6 +10,7 @@ import pytest
 
 from feel_trainer.pipeline.build import (
     DATASET_COLUMNS,
+    EXTRA_TAGS,
     FEATURES,
     GP_FEATURES,
     INDEX_COLUMNS,
@@ -80,8 +81,6 @@ def params(**kw) -> BuildParams:
         arm_dominance=0.8,
         player_day_cap=50,
         dry_min_spins=100,
-        cold_nowin_rate=0.8,
-        loss_ratio=0.3,
         seed=42,
         version_map=VMAP,
         provisional_arm=False,
@@ -177,12 +176,13 @@ def test_pool_features_example():
     expected = {
         "GP_dailySpinCount": 6, "GP_dailyRate_NO_WIN": 4 / 6, "GP_dailyRate_TINY_WIN": 1 / 6,
         "GP_dailyRate_SMALL_WIN": 0.0, "GP_dailyRate_MEDIUM_WIN": 1 / 6, "GP_dailyRate_BIG_WIN": 0.0, "GP_dailyRtp": 850 / 600,
-        "GP_dailyRate_MEDIUM_PLUS": 1 / 6, "GP_dailyNoWin_x_spins": 1.2973,
-        "GP_flag_dryLong": 0, "NGP_flag_coldLoss": 0, "GP_dailyRate_FREE_GAME": 0.0,
+        "GP_dailyNoWin_x_spins": 1.2973, "GP_flag_dryLong": 0, "GP_dailyRate_FREE_GAME": 0.0,
         "SY_bet": 200, "SY_isBuyFeature": 0, "SY_first_balance": 10_000, "SY_balance": 10_250, "SY_balanceToBet": 51.25,
         "NGP_dailyTotalWinToBet": 4.25,
-        # 第 4、5 手未中 → 連續 2 手；上一手注額 100、間隔 60 秒；今日最高餘額 = 第 3 手開獎後 10_450（當手 10_250 較低）；注額沒變過
-        "GP_noWinStreak": 2, "GP_lastBet": 100, "GP_lastSpinGapSec": 60, "NGP_dailyPeakBalance": 10_450,
+        # 第 4、5 手未中 → 連續 2 手；上一手注額 100、間隔 60 秒；注額沒變過
+        # 今日最高／最低餘額 = 第 3 手開獎後 10_450／第 2 手開獎後 9_750；最大倍數 = 第 3 手 800 ÷ 100；最大注額 100
+        "GP_noWinStreak": 2, "GP_lastBet": 100, "GP_lastSpinGapSec": 60,
+        "GP_dailyPeakBalance": 10_450, "GP_dailyLowBalance": 9_750, "GP_dailyMaxMultiplier": 8.0, "GP_dailyBetMax": 100,
         "GP_dailyBetUpCount": 0, "GP_dailyBetDownCount": 0,
     }
     for k, v in expected.items():
@@ -236,7 +236,7 @@ def test_multi_condition_flags():
             for i in range(121)]
     f = features_at(make_raw(rows), 120)
     assert f["GP_dailySpinCount"] == 120
-    assert f["GP_flag_dryLong"] == 1 and f["NGP_flag_coldLoss"] == 1
+    assert f["GP_flag_dryLong"] == 1
 
 
 def test_buy_spin_counts_in_pool_and_is_flagged():
@@ -515,6 +515,7 @@ def test_latest_tag_per_player_before_decision_week():
         "is_zero_fill": [0, 0, 1, 0, 0, 0, 0],
         "lifecycle_tag": ["活躍", "活躍", "流失", "一般", "一般", "活躍", "下滑"],
         "value_combined_tag": ["高", "中", "本週無下注", "中", "低", "高", "高"],
+        **{src: ["中", "低", "本週無下注", "低", "高", "中", "中"] for src in EXTRA_TAGS.values()},
     })
     w = date(2026, 8, 24)                                   # ISO 202635 的週一
     ds = pl.DataFrame({"member_account": ["a", "b", "c", "d", "e"], "week_start": [w] * 5})
@@ -529,6 +530,9 @@ def test_latest_tag_per_player_before_decision_week():
     assert {k: (r["SEG_lifecycle"], r["SEG_value"]) for k, r in got.items()} == {
         "a": ("活躍", "高"), "b": ("活躍", "中"), "c": ("流失", "本週無下注"), "d": ("一般", "低"), "e": ("新手", "無紀錄")}
     assert {k: r["TAG_card"] for k, r in got.items()} == {"a": 1, "b": 0, "c": 0, "d": 0, "e": 0}
+    # 其他 6 個類別標籤：同一筆標籤列；無紀錄 → 「無紀錄」
+    for col in EXTRA_TAGS:
+        assert {k: r[col] for k, r in got.items()} == {"a": "中", "b": "低", "c": "本週無下注", "d": "高", "e": "無紀錄"}
 
 
 def test_prepare_day_dedups_and_flags_buy_and_free():
@@ -654,8 +658,8 @@ def test_last_spin_gap_is_capped_at_pre_hours():
     assert column_at(raw, "GP_lastSpinGapSec", spin_gap_cap=timedelta(hours=6)) == [six, 120, 7_200, six]
 
 
-def test_daily_peak_balance_includes_current_balance_before():
-    """今日之前各手下注前與開獎後餘額、與當手下注前餘額的最高值（不會缺值）；美東 0 點歸零（跨午夜仍同 session）。"""
+def test_daily_peak_and_low_balance_use_previous_spins_only():
+    """今日之前各手下注前與開獎後餘額的最高／最低值（不含當手；今日首手缺值）；美東 0 點歸零（跨午夜仍同 session）。"""
     late = datetime(2026, 8, 18, 23, 58, tzinfo=ET)
     raw = make_raw([
         {"ts": late, "bet_points": 100, "prize": 0, "points": 1_000, "last_points": 900},
@@ -663,10 +667,18 @@ def test_daily_peak_balance_includes_current_balance_before():
         {"ts": late + timedelta(minutes=3), "bet_points": 100, "prize": 0, "points": 1_800, "last_points": 1_700},
         {"ts": late + timedelta(minutes=4), "bet_points": 100, "prize": 0, "points": 1_700, "last_points": 1_600},
     ])
-    assert column_at(raw, "NGP_dailyPeakBalance") == [1_000, 1_000, 1_800, 1_800]
+    assert column_at(raw, "GP_dailyPeakBalance") == [None, 1_000, None, 1_800]
+    assert column_at(raw, "GP_dailyLowBalance") == [None, 900, None, 1_700]
     up = make_raw([{"ts": late, "bet_points": 100, "prize": 0, "points": 1_000, "last_points": 900},
                    {"ts": late + timedelta(minutes=1), "bet_points": 100, "prize": 0, "points": 5_000, "last_points": 4_900}])
-    assert column_at(up, "NGP_dailyPeakBalance") == [1_000, 5_000]          # 兩手之間儲值 → 當手餘額就是最高
+    assert column_at(up, "GP_dailyPeakBalance") == [None, 1_000]           # 兩手之間儲值：當手餘額不算
+
+
+def test_daily_max_multiplier_includes_buy_and_excludes_current_spin():
+    """贏分 ÷ 下注額：0、5、BUY 20、0 → 第 i 手看之前的最大值；當手的開獎不算。"""
+    raw = history_raw([(0, 100, 0, 9_000, False), (1, 100, 500, 9_000, False), (2, 5_000, 100_000, 9_000, True),
+                       (3, 100, 0, 9_000, False), (4, 100, 0, 9_000, False)])
+    assert column_at(raw, "GP_dailyMaxMultiplier") == [None, 0.0, 5.0, 20.0, 20.0]
 
 
 def test_daily_bet_changes_skip_buy_and_exclude_current_spin():
@@ -676,6 +688,16 @@ def test_daily_bet_changes_skip_buy_and_exclude_current_spin():
                        (6, 300, 0, 9_000, False)])
     assert column_at(raw, "GP_dailyBetUpCount") == [0, 0, 1, 1, 1, 1, 2]
     assert column_at(raw, "GP_dailyBetDownCount") == [0, 0, 0, 0, 1, 1, 1]
+
+
+def test_daily_bet_max_skips_buy_and_excludes_current_spin():
+    """非 BUY 手注額 100 → 200 → 200 → 100 →（BUY 5000）→ 300 → 300：之前的最大注額，BUY 的購買價不算。"""
+    raw = history_raw([(0, 100, 0, 9_000, False), (1, 200, 0, 9_000, False), (2, 200, 0, 9_000, False),
+                       (3, 100, 0, 9_000, False), (4, 5_000, 0, 9_000, True), (5, 300, 0, 9_000, False),
+                       (6, 300, 0, 9_000, False)])
+    assert column_at(raw, "GP_dailyBetMax") == [None, 100, 200, 200, 200, 200, 300]
+    first_buy = history_raw([(0, 5_000, 0, 9_000, True), (1, 100, 0, 9_000, False)])
+    assert column_at(first_buy, "GP_dailyBetMax") == [None, None]      # 今日還沒有非 BUY 手
 
 
 def test_slot_level_from_level_intervals():

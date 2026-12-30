@@ -58,8 +58,6 @@ regroup:                             # 讀入 dataset 時併類別（dataset 不
 features:
   derived:
     dry_min_spins: 100               # GP_flag_dryLong：今日手數下限
-    cold_nowin_rate: 0.8             # NGP_flag_coldLoss：今日 NO_WIN 比例下限
-    loss_ratio: 0.3                  # NGP_flag_coldLoss：balance 相對 session 起始的跌幅
 
 tree:                                # all 樹與分群樹共用
   max_depth: 4

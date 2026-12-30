@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""build 階段的報告：result/{key}/fast_slow/train_…/build/ 下的 data_quality_report.md（第 12 節）與 build_report.md（5.4、5.5、6、7、8.1）。"""
+"""build 階段的報告：result/train_…/build/ 下的 data_quality_report.md（第 12 節）與 build_report.md（5.4、5.5、6、7、8.1）。"""
 from __future__ import annotations
 
 from collections import Counter
@@ -274,7 +274,7 @@ def write_build_report(rp, cfg: dict, train_days: list[str], valid_days: list[st
             lambda i: (w_date - date.fromisocalendar(i // 100, i % 100, 1)).days // 7, return_dtype=pl.Int64)
     ).group_by("age").agg(players=pl.col("member_account").n_unique(), n=pl.len()).sort("age")
     nulls = ds.select([pl.col(f).null_count().alias(f) for f in FEATURES]).row(0, named=True)
-    flags = {f: float(ds[f].mean()) for f in ("GP_flag_dryLong", "NGP_flag_coldLoss", "SY_isBuyFeature")}
+    flags = {f: float(ds[f].mean()) for f in ("GP_flag_dryLong", "SY_isBuyFeature")}
     min_n = int(cfg["splits"]["min_segment_train_n"])
     built_by = Counter(day_metas[d]["build_id"] for d in days)
 
@@ -363,8 +363,8 @@ def write_build_report(rp, cfg: dict, train_days: list[str], valid_days: list[st
         "",
         "## 特徵（第 6 節）",
         "",
-        f"旗標觸發比例：`GP_flag_dryLong` {flags['GP_flag_dryLong'] * 100:.2f}%、`NGP_flag_coldLoss` "
-        f"{flags['NGP_flag_coldLoss'] * 100:.2f}%、`SY_isBuyFeature` {flags['SY_isBuyFeature'] * 100:.2f}%",
+        f"旗標觸發比例：`GP_flag_dryLong` {flags['GP_flag_dryLong'] * 100:.2f}%、"
+        f"`SY_isBuyFeature` {flags['SY_isBuyFeature'] * 100:.2f}%",
         "",
         _table(["特徵", "缺值", "佔比"], [[f"`{f}`", f"{nulls[f]:,}", _pct(nulls[f], n_ds)] for f in FEATURES]),
         "",

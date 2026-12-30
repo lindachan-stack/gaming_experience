@@ -70,7 +70,7 @@ feel_trainer 只寫資料檔；頁面與交付檔由本機的 `reporter/` 產生
 ## 七、資料檢查
 
 - 改 build 或特徵後：跑 pytest，再 build（改了 `pipeline/data.py`、`build.py`（含註解）或 build 相關設定，日子會被判為過期、自動重建），再執行 `test.ipynb`（含不經過 build.py、從注單快取獨立重算抽樣玩家的逐欄比對），`game_experience`、`player_label` 兩個環境都要過。
-- **建模前（build 之後、run 之前）看 R8**：`result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/build/data_quality_report.md`，定義見 SPEC 第 12 節。
+- **建模前（build 之後、run 之前）看 R8**：`result/train_…/build/data_quality_report.md`，定義見 SPEC 第 12 節。
   - 每日：每天各體感版本的 hit_rate、RTP，找突然跳動的日子。
   - 每個體感版本：整期的 hit_rate、RTP 與手數佔比，比較版本之間的差異。
   - 付費手與免費手分開看；免費手下注為 0，只看 hit_rate 與贏分。
@@ -88,7 +88,7 @@ feel_trainer 只寫資料檔；頁面與交付檔由本機的 `reporter/` 產生
 
 ## 十、常見任務
 
-- 「把 `NGP_flag_coldLoss` 放回 X，重跑實驗並和現在的結果比較。」
+- 「把 `GP_lastSpinGapSec` 放回 X，重跑實驗並和現在的結果比較。」
 - 「解讀 value／無 的 `高` 樹：哪些葉子流失最高，對應什麼玩家狀態？」
 - 「lifecycle 的其他群要不要再合併？給我各方案的樣本數與 AUC。」
 - 「填好 `version_map` 後要重跑哪些步驟？哪些結果會變？」

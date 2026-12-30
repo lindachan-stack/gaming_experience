@@ -15,8 +15,11 @@
   output/{run}/model/              各實驗的樹結構（tree_rules.json）、驗證期間預測、evaluate 的信心、補位與評估結果（evaluation/）
   output/{run}/summary.json        實驗比較：AUC ＋ 中高葉子佔比（run、evaluate、compare 更新）
   output/{run}/state_debug/        build 時隨機 5 位玩家的完整逐手狀態
-  result/{key}/fast_slow/train_…/  給人看的成果（快層＋慢層的實驗）：build/ build 報告；頁面與交付檔由本機 reporter/ 寫入
-  result/{key}/fast/train_…/       快層分層（本機 fast_tagger/）的頁面
+  result/train_…/build/            build 報告（data_quality_report.md、build_report.md；dataset 層級，快層與快＋慢層共用；result 不分 key，train_… 是 {run} 去掉 key）
+  result/train_…/fast_slow/        快層＋慢層的實驗頁（本機 reporter/ 寫入）
+  result/train_…/fast/             快層分層（本機 fast_tagger/）的頁面
+  result/train_…/deliver/          交付檔（本機 reporter/、fast_tagger/ 寫入）：每個實驗一個資料夾與共用檔
+  result/analysis/                 臨時分析的圖、表與程式（手動執行，與 run 無關）
 """
 from __future__ import annotations
 
@@ -36,7 +39,7 @@ LEVEL_ROOT = DATA_DIR / "level"
 DATA_MODELING_ROOT = PROJECT_ROOT / "data_modeling"   # 逐日 dataset（建模樣本，由 build 從 data/ 算出）
 OUTPUT_ROOT = PROJECT_ROOT / "output"
 RESULT_ROOT = PROJECT_ROOT / "result"
-RESULT_GROUP = "fast_slow"          # result/{key}/ 底下：fast_slow = 快層＋慢層的實驗（本程式）；fast = 快層分層（本機 fast_tagger/）
+RESULT_GROUP = "fast_slow"          # result/train_…/ 底下：fast_slow = 快層＋慢層的實驗（本程式）；fast = 快層分層（本機 fast_tagger/）；deliver = 交付檔
 
 
 def bet_records_dir(agent_code: str, game_id: str) -> Path:
@@ -116,19 +119,23 @@ class RunPaths:
         return OUTPUT_ROOT / self.name
 
     @property
+    def result_run_dir(self) -> Path:
+        """result/train_…_valid_…/（output 是 output/{run}/；result 不分 key，各組成果與交付檔放在它底下）。"""
+        return RESULT_ROOT / self.name.split("/", 1)[1]
+
+    @property
     def result_dir(self) -> Path:
-        """result/{key}/fast_slow/train_…_valid_…/（output 是 output/{run}/）。"""
-        key, rest = self.name.split("/", 1)
-        return RESULT_ROOT / key / RESULT_GROUP / rest
+        """result/train_…_valid_…/fast_slow/。"""
+        return self.result_run_dir / RESULT_GROUP
 
     @property
     def state_debug(self) -> Path:
         return self.output_dir / "state_debug"
 
-    # result/{key}/fast_slow/train_…/build/
+    # result/train_…/build/（dataset 層級，快層與快＋慢層共用）
     @property
     def build_dir(self) -> Path:
-        return self.result_dir / "build"
+        return self.result_run_dir / "build"
 
     @property
     def dq_report(self) -> Path:

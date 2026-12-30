@@ -57,13 +57,16 @@ GP_FEATURES = (
     "GP_dailySpinCount",                              # 6.2 日水池
     *(f"GP_dailyRate_{o}" for o in OUTCOMES),
     "GP_dailyRtp",
+    "GP_dailyMaxMultiplier",                          # 今日當手之前各手 贏分 ÷ 下注額 的最大值（含 BUY 手）
     "GP_dailyRate_FREE_GAME",                         # 今日含 FreeGame 的手數比例（當手之前）
-    "GP_dailyRate_MEDIUM_PLUS",                       # 6.3 交互作用與多條件
-    "GP_dailyNoWin_x_spins",
+    "GP_dailyNoWin_x_spins",                          # 6.3 交互作用與多條件
     "GP_flag_dryLong",
+    "GP_dailyPeakBalance",                            # 6.5 今日最高／最低餘額：當手之前各手下注前／開獎後餘額
+    "GP_dailyLowBalance",
     "GP_noWinStreak",                                 # 6.5 上一手與今日注額：本 session 當手之前連續未中手數
     "GP_lastSpinGapSec",                              # 距上一個付費手的秒數（上限 pre_hours）
     "GP_lastBet",                                     # 本 session 上一個非 BUY 手的注額
+    "GP_dailyBetMax",                                 # 今日當手之前非 BUY 手的最大注額
     "GP_dailyBetUpCount",                             # 今日當手之前的升注次數（非 BUY 手之間）
     "GP_dailyBetDownCount",                           # 今日當手之前的降注次數（非 BUY 手之間）
 )
@@ -77,8 +80,6 @@ SY_FEATURES = (
 )
 NGP_FEATURES = (
     "NGP_dailyTotalWinToBet",                         # 今日總贏分（gamePotSave totalWin 的日版本，到當手之前）÷ 當手下注額
-    "NGP_flag_coldLoss",
-    "NGP_dailyPeakBalance",                           # 6.5 今日最高餘額：之前各手下注前／開獎後餘額與當手下注前餘額的最高值
 )
 FEATURES = (*GP_FEATURES, *SY_FEATURES, *NGP_FEATURES)   # = model.yaml fast 列出的欄位（含註解掉、暫不放進 X 的）
 LEVEL_FEATURES = ("SY_slotLevel",)                          # 合併後由 attach_slot_level 附加，不在分桶中間檔
@@ -94,11 +95,21 @@ LEVEL_FILE_DAYS = re.compile(r"_(\d{8})_(\d{8})\.parquet$")
 SESSION_ID_STRIDE = 1000      # dataset 的 session_id = session_date（yyyymmdd）× 1000 ＋ 該玩家當天第幾個 session
 
 # 7、8.1
-TAG_READ_COLUMNS = ("member_account", "week_index", "is_zero_fill", "lifecycle_tag", "value_combined_tag")
+# 週標籤表的類別標籤 → dataset 欄位（lifecycle、value_combined 另有無紀錄的補法與分群用途）
+EXTRA_TAGS = {
+    "TAG_bet_points": "bet_points_tag",               # 總下注額
+    "TAG_avg_bet_points": "avg_bet_points_tag",       # 平均下注額
+    "TAG_bet_counts": "bet_counts_tag",               # 下注手數
+    "TAG_fund_level": "fund_level_tag",               # 資金水位
+    "TAG_buy_feature": "buy_feature_tag",             # 購買特色
+    "TAG_bet_intensity": "bet_intensity_tag",         # 下注強度
+}
+TAG_READ_COLUMNS = ("member_account", "week_index", "is_zero_fill", "lifecycle_tag", "value_combined_tag",
+                    *EXTRA_TAGS.values())
 NEW_PLAYER_LIFECYCLE = "新手"
 NO_RECORD_VALUE = "無紀錄"
 TAG_SOURCE_PREV, TAG_SOURCE_OLDER, TAG_SOURCE_NONE = "W-1", "更早", "無紀錄"
-TAG_FEATURES = ("TAG_lifecycle", "TAG_value_combined", "TAG_card")   # 可放進 X 的慢層欄位（第 7 節）
+TAG_FEATURES = ("TAG_lifecycle", "TAG_value_combined", "TAG_card", *EXTRA_TAGS)   # 可放進 X 的慢層欄位（第 7 節）
 TAG_COLUMNS = (*TAG_FEATURES, "TAG_source", "TAG_week_index", "TAG_is_zero_fill")
 SEG_COLUMNS = ("SEG_lifecycle", "SEG_value")              # split = lifecycle／value（8.1）
 
@@ -120,8 +131,6 @@ class BuildParams:
     arm_dominance: float
     player_day_cap: float
     dry_min_spins: int
-    cold_nowin_rate: float
-    loss_ratio: float
     seed: int
     version_map: dict
     provisional_arm: bool = False     # True：version_map 未填完時以 game_version 暫代 arm
@@ -148,8 +157,6 @@ def params_from_config(cfg: dict, meta: dict, provisional_arm: bool) -> BuildPar
         arm_dominance=float(cfg["labels"]["arm_dominance"]),
         player_day_cap=float(cfg["weighting"]["player_day_cap"]),
         dry_min_spins=int(derived["dry_min_spins"]),
-        cold_nowin_rate=float(derived["cold_nowin_rate"]),
-        loss_ratio=float(derived["loss_ratio"]),
         seed=int(cfg["seed"]),
         version_map=dict(cfg["modules"]["version_map"]),
         provisional_arm=provisional_arm,
@@ -250,8 +257,8 @@ def add_pool_state(spins: pl.DataFrame) -> pl.DataFrame:
     """第 i 手的狀態只累計同一美東日內第 i − 1 手（含）以前的付費手（5.2）；含 FreeGame 手數同樣不含當手。
 
     「累計到本手 − 本手」等同「shift(1) 後依日分組累計」，單次掃描。
-    今日最高餘額：之前各手下注前與開獎後餘額的最高值（今日首手缺值，特徵再與當手下注前餘額取大）；
-    升降注：非 BUY 手與今日前一個非 BUY 手比較。
+    今日最高／最低餘額：之前各手下注前與開獎後餘額的最高／最低值；今日最大倍數：之前各手 贏分 ÷ 下注額 的最大值（含 BUY 手）；
+    今日最大注額：之前非 BUY 手的最大下注額；升降注：非 BUY 手與今日前一個非 BUY 手比較。今日首手（最大注額：今日還沒有非 BUY 手）缺值。
     """
     day = [PLAYER, "et_date"]
     nb_bet = pl.when(~pl.col("is_buy")).then(pl.col("bet"))            # BUY 手的下注額是購買價，不算注額檔位
@@ -264,6 +271,7 @@ def add_pool_state(spins: pl.DataFrame) -> pl.DataFrame:
         is_BET_UP=(~pl.col("is_buy") & (pl.col("bet") > prev_nb_bet)).fill_null(False).cast(pl.Int64),
         is_BET_DOWN=(~pl.col("is_buy") & (pl.col("bet") < prev_nb_bet)).fill_null(False).cast(pl.Int64),
         _peak=pl.max_horizontal("balance_before", "balance_after"),
+        _low=pl.min_horizontal("balance_before", "balance_after"),
     )
     before = lambda col, keys: pl.col(col).cum_sum().over(keys) - pl.col(col)  # noqa: E731
     return spins.with_columns(
@@ -275,7 +283,10 @@ def add_pool_state(spins: pl.DataFrame) -> pl.DataFrame:
         st_d_bet_up=before("is_BET_UP", day),
         st_d_bet_down=before("is_BET_DOWN", day),
         st_d_peak_balance=pl.col("_peak").shift(1).cum_max().over(day),
-    ).select(pl.exclude("_peak"))
+        st_d_low_balance=pl.col("_low").shift(1).cum_min().over(day),
+        st_d_max_mult=pl.col("mult").shift(1).cum_max().over(day),
+        st_d_bet_max=nb_bet.cum_max().forward_fill().shift(1).over(day),
+    ).select(pl.exclude("_peak", "_low"))
 
 
 def add_session_state(spins: pl.DataFrame, p: BuildParams) -> pl.DataFrame:
@@ -411,19 +422,17 @@ def add_features(df: pl.DataFrame, p: BuildParams) -> pl.DataFrame:
         GP_noWinStreak=pl.col("st_s_nowin_streak"),
         GP_lastSpinGapSec=pl.col("st_gap_sec"),
         GP_lastBet=pl.col("st_s_last_bet"),
-        NGP_dailyPeakBalance=pl.max_horizontal("st_d_peak_balance", "balance_before"),
+        GP_dailyPeakBalance=pl.col("st_d_peak_balance"),
+        GP_dailyLowBalance=pl.col("st_d_low_balance"),
+        GP_dailyMaxMultiplier=pl.col("st_d_max_mult"),
+        GP_dailyBetMax=pl.col("st_d_bet_max"),
         GP_dailyBetUpCount=pl.col("st_d_bet_up"),
         GP_dailyBetDownCount=pl.col("st_d_bet_down"),
     )
-    df = df.with_columns(
-        GP_dailyRate_MEDIUM_PLUS=pl.col("GP_dailyRate_MEDIUM_WIN") + pl.col("GP_dailyRate_BIG_WIN"),
-        GP_dailyNoWin_x_spins=pl.col("GP_dailyRate_NO_WIN") * pl.col("GP_dailySpinCount").cast(pl.Float64).log1p(),
-    )
+    medium_plus = pl.col("GP_dailyRate_MEDIUM_WIN") + pl.col("GP_dailyRate_BIG_WIN")     # 今日 7 倍以上比例
     return df.with_columns(
-        GP_flag_dryLong=((pl.col("GP_dailySpinCount") >= p.dry_min_spins) & (pl.col("GP_dailyRate_MEDIUM_PLUS") == 0))
-        .fill_null(False).cast(pl.Int8),
-        NGP_flag_coldLoss=((pl.col("GP_dailyRate_NO_WIN") >= p.cold_nowin_rate)
-                          & (pl.col("SY_balance") <= pl.col("SY_first_balance") * (1 - p.loss_ratio)))
+        GP_dailyNoWin_x_spins=pl.col("GP_dailyRate_NO_WIN") * pl.col("GP_dailySpinCount").cast(pl.Float64).log1p(),
+        GP_flag_dryLong=((pl.col("GP_dailySpinCount") >= p.dry_min_spins) & (medium_plus == 0))
         .fill_null(False).cast(pl.Int8),
     )
 
@@ -548,6 +557,7 @@ def latest_tags(rows: pl.DataFrame, week_start: date) -> pl.DataFrame:
         TAG_is_zero_fill=pl.col("is_zero_fill"),
         TAG_lifecycle=pl.col("lifecycle_tag"),
         TAG_value_combined=pl.col("value_combined_tag"),
+        **{col: pl.col(src) for col, src in EXTRA_TAGS.items()},
     )
 
 
@@ -570,6 +580,7 @@ def attach_tags(ds: pl.DataFrame, tag_rows: dict[date, pl.DataFrame], card_rows:
 
     week_index 是決策點自己的週；TAG_week_index 是實際取到的那筆標籤的週（< W 的最新一筆，無紀錄為空）。
     TAG_card：W − 1 週（週一～週日）有卡牌局 → 1，否則 0（card_rows[W] 是那些玩家）。
+    EXTRA_TAGS（總下注額等 6 個類別標籤）：與價值等級相同，無紀錄 → 「無紀錄」。
     分群（8.1）：SEG_lifecycle = TAG_lifecycle、SEG_value = TAG_value_combined。
     """
     cards = pl.concat([rows.select(PLAYER).with_columns(week_start=pl.lit(w), TAG_card=pl.lit(1, pl.Int8))
@@ -591,6 +602,7 @@ def attach_tags(ds: pl.DataFrame, tag_rows: dict[date, pl.DataFrame], card_rows:
         .otherwise(pl.lit(TAG_SOURCE_OLDER)),
         TAG_lifecycle=pl.when(no_record).then(pl.lit(NEW_PLAYER_LIFECYCLE)).otherwise(pl.col("TAG_lifecycle")),
         TAG_value_combined=pl.when(no_record).then(pl.lit(NO_RECORD_VALUE)).otherwise(pl.col("TAG_value_combined")),
+        **{col: pl.when(no_record).then(pl.lit(NO_RECORD_VALUE)).otherwise(pl.col(col)) for col in EXTRA_TAGS},
     ).with_columns(
         SEG_lifecycle=pl.col("TAG_lifecycle"),
         SEG_value=pl.col("TAG_value_combined"),

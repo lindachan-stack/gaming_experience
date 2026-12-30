@@ -59,8 +59,10 @@ def test_experiment_paths_stem_and_evaluation_dir():
 
 
 def test_result_dir_is_grouped_under_fast_slow():
-    """output 是 output/{run}/；給人看的成果放 result/{key}/fast_slow/train_…/（result/{key}/fast/ 留給本機 fast_tagger/）。"""
+    """output 是 output/{run}/；給人看的成果放 result/train_…/fast_slow/（result/train_…/fast/ 留給本機 fast_tagger/）；result 不分 key。"""
     rp = paths.run_paths("TCG_PHP_22071/train_a_valid_b")
     assert rp.output_dir == paths.OUTPUT_ROOT / "TCG_PHP_22071" / "train_a_valid_b"
-    assert rp.result_dir == paths.RESULT_ROOT / "TCG_PHP_22071" / "fast_slow" / "train_a_valid_b"
-    assert rp.build_dir == rp.result_dir / "build"
+    assert rp.result_run_dir == paths.RESULT_ROOT / "train_a_valid_b"
+    assert rp.result_dir == paths.RESULT_ROOT / "train_a_valid_b" / "fast_slow"
+    assert rp.build_dir == rp.result_run_dir / "build"          # build 報告是 dataset 層級的，放在 fast_slow／fast 旁邊
+    assert rp.dq_report == rp.result_run_dir / "build" / "data_quality_report.md"

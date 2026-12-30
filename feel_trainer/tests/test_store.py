@@ -149,4 +149,4 @@ def test_shipped_config_features_only_hold_flag_thresholds():
     """config.yaml 的 features 只有兩個旗標的門檻。"""
     cfg = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
     assert set(cfg["features"]) == {"derived"}
-    assert set(cfg["features"]["derived"]) == {"dry_min_spins", "cold_nowin_rate", "loss_ratio"}
+    assert set(cfg["features"]["derived"]) == {"dry_min_spins"}

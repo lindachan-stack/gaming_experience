@@ -26,7 +26,7 @@
 | 免費局／Jackpot | `bet_points = 0`，併入同玩家前一個付費手 |
 | BUY 手 | `game_mode = 19`；與一般付費手一樣計算，另以 `SY_isBuyFeature` 標示 |
 | 含 FreeGame 的手 | 付費手 `game_mode` 位元 2（Free）：3 = 一般手中 FreeGame、19 = BUY（必含）；是當手開獎結果，只用來算當手之前的 `GP_dailyRate_FREE_GAME` |
-| 金額單位 | `bet_points`、`prize`、`points`、`last_points` 是實際金額 × 100 的原始值，全程沒有除回去；金額特徵（`SY_bet`、`SY_balance`、`SY_first_balance`、`GP_lastBet`、`NGP_dailyPeakBalance`）與決策樹門檻同單位（÷ 100 才是 PHP），比值類特徵不受影響。暫無匯率計算需求：只讀 `data.currency` 一種幣別，金額不換算 |
+| 金額單位 | `bet_points`、`prize`、`points`、`last_points` 是實際金額 × 100 的原始值，全程沒有除回去；金額特徵（`SY_bet`、`SY_balance`、`SY_first_balance`、`GP_lastBet`、`GP_dailyBetMax`、`GP_dailyPeakBalance`、`GP_dailyLowBalance`）與決策樹門檻同單位（÷ 100 才是 PHP），比值類特徵不受影響。暫無匯率計算需求：只讀 `data.currency` 一種幣別，金額不換算 |
 | 倍數區間（`prize / bet`） | NO_WIN：0；TINY：0–1；SMALL：1–7；MEDIUM：7–30；BIG：≥ 30（左閉右開） |
 | 水池週期 | 日：美東 0 點重置（與遊戲端 gamePotSave 一致） |
 | 決策點 | 每個 session 第 0、20、40… 手；Y 窗口 = 之後 20 手，不重疊 |
@@ -34,7 +34,7 @@
 | 每份資料只存一份 | 注單與標籤快取的資料夾不含日期，延伸期間只補抓缺的日子；dataset 依 `session_date` 一天一檔，所有 run 共用，build 只建還沒有（或已過期）的日子；分桶是 build 中的暫存，結束即刪 |
 | 訓練期間／驗證期間 | 時間外驗證：session 起點落在 `train_start`～`train_end` 的決策點訓練決策樹，`valid_start`～`valid_end`（須晚於 `train_end`，中間可以空幾天）的決策點評估 AUC 與葉子 × arm。同一玩家可同時出現在訓練與驗證，同一個 session 不會 |
 | 決策點歸屬日 | session 起點的美東日期（`session_date`）。跨午夜的 session 整段歸起點那天，所以訓練與驗證交界的 session 歸訓練。午夜後決策點的日水池特徵仍依遊戲端 0 點重置 |
-| 輸出路徑 `{run}` | `output` 底下的 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`（驗證只有一天時只寫一個日期），例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/`；給人看的成果放 `result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/`（`fast_slow` = 快層＋慢層的實驗，`fast` 給本機 `fast_tagger/` 的快層分層） |
+| 輸出路徑 `{run}` | `output` 底下的 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`（驗證只有一天時只寫一個日期），例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/`；給人看的成果放 `result/train_…/`（不分商戶；底下 `fast_slow/` = 快層＋慢層的實驗頁、`fast/` = 本機 `fast_tagger/` 的快層分層頁、`deliver/` = 交付檔） |
 | dataset 欄位順序 | 索引（`member_account`、`spin_ts`、`session_date`、`session_id`、`session_spin_idx`、`week_index`）→ 遊戲版本（`game_version`、`arm`、`arm_ratio`）→ 快層 `GP_` → 快層 `SY_` → 快層 `NGP_` → 慢層 `TAG_` → 分群 `SEG_` → Y／權重（`churnNext20`、`w_cap`）。`session_id` = `session_date` 的 yyyymmdd × 1000 ＋ 該玩家當天第幾個 session |
 
 ---
@@ -115,10 +115,12 @@ gaming_experience/
 │       ├── model/{split}/tag_{tags}/ # tree_rules.json、valid_predictions.parquet、leaf_confidence.json、five_feelings*.json、evaluation/
 │       ├── summary.json              # 實驗比較：AUC ＋ 信心（8.2）
 │       └── state_debug/              # build 時隨機 5 位玩家的完整逐手狀態
-├── result/{agent_code}_{currency}_{game_id}/   # 給人看的成果
-│   ├── fast_slow/train_…_valid_…/   # 快層＋慢層的實驗（本程式）
-│   │   └── build/                    # data_quality_report.md、build_report.md
-│   └── fast/train_…_valid_…/        # 快層分層（本機 fast_tagger/）的頁面
+├── result/train_…_valid_…/           # 給人看的成果（不分 key；名稱 = {run} 去掉 key）
+│   ├── build/                        # data_quality_report.md、build_report.md（dataset 層級，兩組實驗共用）
+│   ├── fast_slow/                    # 快層＋慢層的實驗頁（本機 reporter/）
+│   ├── fast/                         # 快層分層（本機 fast_tagger/）的頁面
+│   └── deliver/                      # 交付檔：每個實驗一個資料夾（V2實驗{編號}_…），加上共用的 pick_arm.py、tag_data、特徵計算說明
+├── result/analysis/                  # 臨時分析的圖、表與程式（手動執行，與 run 無關；不封存）
 ├── delete/                           # 不再使用的檔案，保留原本的路徑（本機，不在 repo）
 └── release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/   # 上線版本封存（本機，不在 repo；封存後不動）
     ├── README.md                     # 識別資訊（commit、build_id、dataset 簽章）、重現步驟、驗證紀錄
@@ -130,9 +132,9 @@ gaming_experience/
 
 上線版本切在逐日 dataset 封存：dataset 之前依賴資料庫（可能重抓、標籤表會補），之後由程式、設定、環境決定。原始注單不封存，只存 manifest（列數），重抓後列數相符才是同一份資料。
 
-頁面（`result/{agent_code}_{currency}_{game_id}/fast_slow/train_…/summary.html`、每個實驗一頁）與交付檔（同一個資料夾的 `deliver/`）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。指令（抓資料、build、run、evaluate、compare）與參數見 `README.md`。
+頁面（`result/train_…/fast_slow/summary.html`、每個實驗一頁）與交付檔（`result/train_…/deliver/`；共用的 `pick_arm.py`、tag_data、特徵計算說明也在這裡）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。指令（抓資料、build、run、evaluate、compare）與參數見 `README.md`。
 
-`model.yaml` 的 `fast_splits`、`experiments_fast`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_trainer` 不讀，由本機的 `fast_tagger/` 執行，輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/{agent_code}_{currency}_{game_id}/fast/train_…/`，說明在 `fast_tagger/README.md`。
+`model.yaml` 的 `fast_splits`、`experiments_fast`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_trainer` 不讀，由本機的 `fast_tagger/` 執行，輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/train_…/fast/`，說明在 `fast_tagger/README.md`。
 
 - 所有實驗共用同一份逐日 dataset，結果可直接比較。
 - 實驗 = split × tags，清單與順序在 `model.yaml` 的 `experiments_fast_slow`（實驗比較依此排序）：
@@ -171,7 +173,7 @@ gaming_experience/
 | `modules` | `version_map`、模組設計值、基準、可上線模組 | 第 4、10 節 | build |
 | `labels` | session 間隔、Y 窗口、回訪時間、`arm_dominance` | 5.3、5.4 | build |
 | `weighting` | `player_day_cap` | 5.5 | build |
-| `features` | 旗標門檻 `derived`（`GP_flag_dryLong`、`NGP_flag_coldLoss`） | 6.3 | build |
+| `features` | 旗標門檻 `derived`（`GP_flag_dryLong`） | 6.3 | build |
 | `splits` | 一棵樹的訓練樣本下限、指定建模的群 | 8.1 | run |
 | `regroup` | 讀入 dataset 時併類別（目前流失併入回流）；`TAG_` 與對應的 `SEG_` 一起改 | 7、8.1 | run |
 | `tree` | `max_depth`、`min_samples_leaf`、`min_impurity_decrease` | 第 8 節 | run |
@@ -295,28 +297,27 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 ### 6.1 原則
 
 - 在決策點「下注後、開獎前」計算：可用 5.2 的狀態與當手 `spin_ts`、`bet`、`balance_before`、`is_buy`；不可用當手 `prize`、`balance_after`、`is_free`。
-- dataset 的快層欄位 = `model.yaml` `fast` 列出的欄位，含註解掉、暫不放進 X 的（目前 `GP_flag_dryLong`、`NGP_flag_coldLoss`）；`model.yaml` 沒列的不產生。
+- dataset 的快層欄位 = `model.yaml` `fast` 列出的欄位，含註解掉、暫不放進 X 的（目前 `GP_dailyNoWin_x_spins`、`GP_flag_dryLong`、`GP_lastSpinGapSec`）；`model.yaml` 沒列的不產生。
 - 前綴：`GP_` 水池（只用當手之前的手）、`SY_` 系統端狀態、`NGP_` 兩者組合。
 - 水池特徵只用日週期的 count 與 mean；不使用前一個月。
 - 除以 0 → 缺值；建模時依 `model.yaml` 的 `missing` 填補（第 8 節）。
 
-### 6.2 日水池（8 項）
+### 6.2 日水池（9 項）
 
 | 特徵 | 算法 |
 |---|---|
 | `GP_dailySpinCount` | 今日手數 |
 | `GP_dailyRate_{NO_WIN, TINY_WIN, SMALL_WIN, MEDIUM_WIN, BIG_WIN}` | 今日各區間次數 ÷ 今日手數 |
 | `GP_dailyRtp` | 今日 Σprize ÷ Σbet（現行分派依此切換版本，必須放入 X） |
+| `GP_dailyMaxMultiplier` | 今日最大倍數：今日當手之前各手 prize ÷ bet 的最大值（BUY 手也算）；今日首手缺值 |
 | `GP_dailyRate_FREE_GAME` | 今日含 FreeGame 的手數 ÷ 今日手數（不含當手；BUY 手也算） |
 
-### 6.3 交互作用與多條件（4 項）
+### 6.3 交互作用與多條件（2 項）
 
 | 特徵 | 算法 |
 |---|---|
-| `GP_dailyRate_MEDIUM_PLUS` | MEDIUM ＋ BIG 比率 |
 | `GP_dailyNoWin_x_spins` | NO_WIN 比率 × log1p(今日手數) |
-| `GP_flag_dryLong` | 今日手數 ≥ `dry_min_spins` 且 MEDIUM_PLUS = 0 → 1 |
-| `NGP_flag_coldLoss` | NO_WIN 比率 ≥ `cold_nowin_rate` 且 `SY_balance` ≤ `SY_first_balance` × (1 − `loss_ratio`) → 1 |
+| `GP_flag_dryLong` | 今日手數 ≥ `dry_min_spins` 且 MEDIUM ＋ BIG 比率 = 0 → 1 |
 
 旗標任一條件為缺值時記為 0。這些是特徵，不是分派規則。
 
@@ -333,14 +334,15 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 
 ### 6.5 上一手與今日注額
 
-對應遊戲端 gamePot 可每手更新的欄位；`GP_` 只用當手之前的手（間隔秒數用當手時間），`NGP_dailyPeakBalance` 另用當手下注前餘額。
+對應遊戲端 gamePot 可每手更新的欄位；都只用當手之前的手（間隔秒數用當手時間）。
 
 | 特徵 | 算法 |
 |---|---|
 | `GP_noWinStreak` | 本 session 當手之前連續 NO_WIN 的手數（session 第一手 = 0）；BUY 手照常計入 |
 | `GP_lastSpinGapSec` | 距同玩家上一個付費手的秒數，不因 session 或日期歸零；上限 `pre_hours`（超過或之前沒有付費手 → 上限）。上限等於讀取範圍往前多讀的長度，dataset 的手往前 `pre_hours` 內的付費手一定讀得到，一天的值與 build 一次建幾天無關 |
 | `GP_lastBet` | 本 session 上一個非 BUY 手的 `bet`（BUY 手的下注額是購買價，不是注額檔位）；session 內之前沒有非 BUY 手 → 缺值 |
-| `NGP_dailyPeakBalance` | 今日最高餘額：今日當手之前各手 `balance_before` 與 `balance_after`（之前各手已開獎）、當手 `balance_before` 的最高值；不會缺值（今日首手 = 當手 `balance_before`） |
+| `GP_dailyPeakBalance`、`GP_dailyLowBalance` | 今日最高／最低餘額：今日當手之前各手 `balance_before` 與 `balance_after`（之前各手已開獎）的最高／最低值；不含當手 `balance_before`；今日首手缺值 |
+| `GP_dailyBetMax` | 今日當手之前非 BUY 手 `bet` 的最大值（BUY 手的下注額是購買價）；今日還沒有非 BUY 手 → 缺值 |
 | `GP_dailyBetUpCount`、`GP_dailyBetDownCount` | 今日當手之前，非 BUY 手的 `bet` 比今日前一個非 BUY 手高／低的次數；當手這一次的升降不算（可由 `SY_bet` 與 `GP_lastBet` 看出） |
 
 ### 6.6 玩家等級
@@ -363,14 +365,14 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 | `value` | `TAG_value_combined`：本週無下注、低、中、高、手數過低、無紀錄（one-hot 只取低／中／高） |
 | `lifecycle_value` | 以上兩欄 |
 | `card` | `TAG_card`：決策週 W 的前一週（W − 1，美東週一～週日）有卡牌局 → 1，否則 0 |
-| `all` | `TAG_lifecycle`、`TAG_value_combined`、`TAG_card` |
+| `all` | `TAG_lifecycle`、`TAG_value_combined`、`TAG_card`，以及週標籤表其他 6 個類別標籤：`TAG_bet_points`（總下注額）、`TAG_avg_bet_points`（平均下注額）、`TAG_bet_counts`（下注手數）、`TAG_fund_level`（資金水位）、`TAG_buy_feature`（購買特色）、`TAG_bet_intensity`（下注強度） |
 
 - 決策點所在美東週為 W，取該玩家 `week_index` < W 的**最新一筆**（含補零列）。
-- 完全沒有紀錄 → `TAG_lifecycle` = 新手、`TAG_value_combined` = 無紀錄。
+- 完全沒有紀錄 → `TAG_lifecycle` = 新手、`TAG_value_combined` 與其他 6 個類別標籤 = 無紀錄。
 - 流失併入回流：dataset 與 build 報告保留原本六類；run、evaluate 讀入時依 `config.yaml` 的 `regroup` 把 `TAG_lifecycle` 與 `SEG_lifecycle` 的流失改成回流，X、傾向分數、分群都只看到五類。改 `regroup` 不用重新 build，要重跑 run。
-- 只讀 `member_account`、`week_index`、`is_zero_fill`、`lifecycle_tag`、`value_combined_tag`。
+- 只讀 `member_account`、`week_index`、`is_zero_fill`、`lifecycle_tag`、`value_combined_tag`，以及 `bet_points_tag`、`avg_bet_points_tag`、`bet_counts_tag`、`fund_level_tag`、`buy_feature_tag`、`bet_intensity_tag`（各對應上表的 `TAG_` 欄位，類別照標籤表，不併類；one-hot 依訓練資料出現的全部類別）。週標籤表其他類別欄位在所有週都是空值，不讀。
 - `TAG_card` 不在週標籤表，暫由 `tmp_tagger/card.py` 從注單快取補：卡牌局 = `game_version` 以 `{game_id}_card` 開頭、`bet_points` = 0 的列，依美東時間歸週；只有 W − 1 週整週在注單快取內的套用週才寫入週檔（manifest 的 `apply_weeks`），build 遇到不在其中的週會停下，不把沒出現的玩家判為 0。
-- 寫入 dataset 的欄位：`TAG_lifecycle`、`TAG_value_combined`、`TAG_card`（X），以及 `TAG_source`（W-1／更早／無紀錄）、`TAG_week_index`（取到的那筆標籤的週；決策週 W 本身存為索引 `week_index`）、`TAG_is_zero_fill`。
+- 寫入 dataset 的欄位：`TAG_lifecycle`、`TAG_value_combined`、`TAG_card` 與其他 6 個類別標籤（X），以及 `TAG_source`（W-1／更早／無紀錄）、`TAG_week_index`（取到的那筆標籤的週；決策週 W 本身存為索引 `week_index`）、`TAG_is_zero_fill`。
 - 報告列出：取到 W − 1 週、更早週、無紀錄的人數與流失率。
 
 ---
@@ -581,10 +583,11 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 | `GP_dailyRate_MEDIUM_WIN` | 0.1667 | `SY_balance` | 10,250 |
 | `GP_dailyRate_BIG_WIN` | 0 | `SY_balanceToBet` | 51.25（10,250 ÷ 200） |
 | `GP_dailyRtp` | 1.4167 | `NGP_dailyTotalWinToBet` | 4.25（850 ÷ 200） |
-| `GP_dailyRate_MEDIUM_PLUS` | 0.1667 | `GP_dailyNoWin_x_spins` | 1.2973 |
-| `GP_dailyRate_FREE_GAME` | 0 | `GP_flag_dryLong`、`NGP_flag_coldLoss` | 0、0 |
+| `GP_dailyMaxMultiplier` | 8（第 3 手 800 ÷ 100） | `GP_dailyNoWin_x_spins` | 1.2973 |
+| `GP_dailyRate_FREE_GAME` | 0 | `GP_flag_dryLong` | 0 |
 | `GP_noWinStreak` | 2（第 4、5 手） | `GP_lastBet` | 100 |
-| `GP_lastSpinGapSec` | 60 | `NGP_dailyPeakBalance` | 10,450（第 3 手開獎後；當手 10,250 較低） |
+| `GP_lastSpinGapSec` | 60 | `GP_dailyBetMax` | 100 |
+| `GP_dailyPeakBalance` | 10,450（第 3 手開獎後） | `GP_dailyLowBalance` | 9,750（第 2 手開獎後） |
 | `GP_dailyBetUpCount`、`GP_dailyBetDownCount` | 0、0 | | |
 
 另外驗證：
@@ -592,11 +595,11 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 - 預期表的欄位 = dataset 的全部快層欄位（`SY_slotLevel` 除外，合併後才附加）。
 - 第 6 手 prize 改為 0 或 100,000 → 第 6 手特徵全部不變。
 - 美東日界：UTC 03:59 與 04:01（8 月）兩手 → 第二手 `GP_dailySpinCount` = 0；1 月以 UTC 05:00 為界。
-- 多條件：連續 120 手 NO_WIN、`SY_first_balance` 10,000、`SY_balance` 6,000 → 兩個旗標皆 1。
+- 多條件：連續 120 手 NO_WIN → `GP_flag_dryLong` = 1。
 - BUY 手：第 3 手改 `game_mode = 19` → 第 6 手水池特徵不變；第 3 手 `SY_isBuyFeature` = 1。
 - FreeGame：第 3 手 `game_mode = 3` → 第 6 手 `GP_dailyRate_FREE_GAME` = 1/6、第 3 手 = 0；第 6 手（當手）`game_mode = 3` → 第 6 手特徵全部不變。
 - 新 session 第一手 `balance_before` 8,000 → 該 session 各手 `SY_first_balance` = 8,000，`session_spin_idx` 從 0 起。
-- 6.5：贏分 0、0、50、0、0、0、（隔 2 小時）0 → `GP_noWinStreak` 0、1、2、0、1、2、0。注額 100、BUY 5,000、300、200、（隔 100 分鐘）400 → `GP_lastBet` 缺、100、100、300、缺。間隔 2 分、120 分、7 小時 → `GP_lastSpinGapSec` 上限、120、7,200、上限（`pre_hours` 6）。美東 23:58 起四手（跨午夜仍同 session）→ `NGP_dailyPeakBalance` 1,000、1,000、1,800、1,800；兩手之間儲值、當手餘額 5,000 → 5,000。非 BUY 注額 100、200、200、100、（BUY）、300、300 → 升注 0、0、1、1、1、1、2，降注 0、0、0、0、1、1、1。
+- 6.5：贏分 0、0、50、0、0、0、（隔 2 小時）0 → `GP_noWinStreak` 0、1、2、0、1、2、0。注額 100、BUY 5,000、300、200、（隔 100 分鐘）400 → `GP_lastBet` 缺、100、100、300、缺。間隔 2 分、120 分、7 小時 → `GP_lastSpinGapSec` 上限、120、7,200、上限（`pre_hours` 6）。美東 23:58 起四手（跨午夜仍同 session）→ `GP_dailyPeakBalance` 缺、1,000、缺、1,800，`GP_dailyLowBalance` 缺、900、缺、1,700；兩手之間儲值、當手餘額 5,000 → 第二手最高餘額仍是 1,000。倍數 0、5、BUY 20、0、0 → `GP_dailyMaxMultiplier` 缺、0、5、20、20。非 BUY 注額 100、200、200、100、（BUY）、300、300 → 升注 0、0、1、1、1、1、2，降注 0、0、0、0、1、1、1，`GP_dailyBetMax` 缺、100、200、200、200、200、300；當天第一手是 BUY → 下一手的 `GP_dailyBetMax` 仍缺值。
 - 6.6：等級 3 最後出現 14:00、等級 5 最後出現 16:00（UTC）→ 09:00、14:00 為 3；14:01、20:00 為 5；等級表沒有的玩家 → 缺值；保持輸入順序。區間檔 `_20260901_20261027` 涵蓋 09-01～10-26 的 build 日，10-27、08-31 → 停下。
 
 **Y 與決策點**
@@ -615,7 +618,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 **權重、標籤、分桶**
 
 - 同一天 100 個決策點、cap 50 → 全部保留，每筆 `w_cap` = 0.5；30 個 → 每筆 1；Y 與特徵不變。
-- 標籤（W = 202635）：有 202634 → 取 202634；最新為 202625 → 取 202625 的值；最新為 202630 補零列「流失」→ 流失；202635 以後的列不得使用；完全無紀錄 → 新手、無紀錄。卡牌週檔有該玩家 → `TAG_card` = 1，其他 0；套用週不在 manifest → 停下。
+- 標籤（W = 202635）：有 202634 → 取 202634；最新為 202625 → 取 202625 的值；最新為 202630 補零列「流失」→ 流失；202635 以後的列不得使用；完全無紀錄 → 新手、無紀錄（其他 6 個類別標籤也是無紀錄，有紀錄時取同一筆標籤列的值）。卡牌週檔有該玩家 → `TAG_card` = 1，其他 0；套用週不在 manifest → 停下。
 - 同一玩家只在同一桶；分桶前後總列數相同。
 
 ### 13.1a `test_store.py`
@@ -661,7 +664,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 
 ### 13.5 `test_config.py`、`test_bundle.py`
 
-- `config.yaml`：`train_start` ≤ `train_end` < `valid_start` ≤ `valid_end`；快取與輸出資料夾由 `agent_code`／`currency`／`game_id` 決定（不含日期）；舊鍵名 `merchant`、`game` 報錯（要改成資料來源的名稱）；舊的 `analysis_date`、`train_date`、`bet_records_dir`、`tag_dir` 報錯；輸出路徑 = `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]`；`output` 直接放 `{run}`，`result` 放在 `{agent_code}_{currency}_{game_id}/fast_slow/` 底下。
+- `config.yaml`：`train_start` ≤ `train_end` < `valid_start` ≤ `valid_end`；快取與輸出資料夾由 `agent_code`／`currency`／`game_id` 決定（不含日期）；舊鍵名 `merchant`、`game` 報錯（要改成資料來源的名稱）；舊的 `analysis_date`、`train_date`、`bet_records_dir`、`tag_dir` 報錯；輸出路徑 = `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]`；`output` 直接放 `{run}`，`result` 不分 key，放在 `train_…/`（`build/`、`fast_slow/`、`fast/`、`deliver/`）底下。
 - 評估結果（`evaluation/`）寫入再讀回不變（表格、合併節點、補位結果）；`feel_trainer` 不 import 產生頁面的程式（`report`）。
 
 ### 13.6 其他
