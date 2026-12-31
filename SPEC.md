@@ -55,7 +55,7 @@
 | bet_records | `data/bet_records/bet_records_TCG_22071_tz+0/`（UTC 日檔） | UTC 2026-08-01 起，逐日累積 |
 | 週標籤 | `data/tags/dwt_player_game_tag_wi_test_TCG_PHP_22071_lag1w_asof/`（每個套用週一檔） | 標籤表最早是 2026-03-02 那週，所有玩家 |
 | 上週是否用卡牌 | `data/tags/card_lastweek_TCG_PHP_22071.parquet`／`.json`（`tmp_tagger/card.py` 由注單快取產生） | 前一週整週在注單快取內的套用週 |
-| 玩家等級 | `data/level/` 中 `config.yaml` `data.level_file` 指定的「玩家 × 等級」區間檔（`loader/level_loader.py --per-level`） | 檔名的當地日期間（UTC−4） |
+| 玩家等級 | `data/level/` 中 `config.yaml` `data.level_file` 指定的「玩家 × 等級」區間檔（`data_loader/level_loader.py --per-level`） | 檔名的當地日期間（UTC−4） |
 
 ---
 
@@ -68,7 +68,7 @@ gaming_experience/
 ├── README.md                         # 指令與結果位置速查
 ├── run_experiments.sh                # 一次跑完實驗（run --clean → evaluate；有 reporter/ 時再產生頁面）
 ├── db_manager.py                     # DB 連線
-├── loader/                     # 抓資料：唯一連 DB 的程式，寫入 data/
+├── data_loader/                      # 抓資料：唯一連 DB 的程式，寫入 data/
 │   ├── bet_records_loader.py         # 22071 注單逐筆（UTC 日檔）
 │   ├── tag_loader.py                 # 週標籤
 │   ├── level_loader.py               # 玩家等級表：每個當地日（UTC−4）× 玩家的第一版／最後一版、等級門檻；--intervals 產生等級區間表
@@ -672,6 +672,6 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 
 - `test_five.py`：9.4 的子規則、挑位置與各補位選項。
 - `test_cli.py`：evaluate 只讀驗證期間的日子；run 讀訓練期間與驗證期間；讀入時套用 `regroup`。
-- `test_level_intervals.py`：等級區間表（`loader/level_loader.py`）：錨點 10:00:30 的 totalBet 含該分鐘下注、之後一分鐘的下注跨過門檻 → 下一分鐘起升級；錨點之前倒推；沒有錨點的玩家不出現、查詢回 null 且保持順序；錨點互相矛盾時等級不倒退；每個錨點重設偏移。
+- `test_level_intervals.py`：等級區間表（`data_loader/level_loader.py`）：錨點 10:00:30 的 totalBet 含該分鐘下注、之後一分鐘的下注跨過門檻 → 下一分鐘起升級；錨點之前倒推；沒有錨點的玩家不出現、查詢回 null 且保持順序；錨點互相矛盾時等級不倒退；每個錨點重設偏移。
 - `tmp_tagger/tests/test_card.py`：卡牌局依美東週歸週、套用到下一週（UTC 週一 03:00 = 美東週日 23:00 屬前一週）；一般版本的免費局、卡牌版本的付費手不算；只有整週在注單快取內的週才算完整（UTC 08-01～10-27 → 套用週 08-10～10-26）。
 - 頁面與交付檔的測試在 `reporter/tests/`（本機）。

@@ -16,10 +16,10 @@
   data/bets/minute_allgames/bet_minute_allgames_{AG}_{CUR}_{YYYYMMDD}.parquet（UTC 日）
 
 用法（在專案根目錄執行）：
-  python loader/bet_minute_loader.py --start 2026-09-26 --end 2026-10-27   # UTC 日，半開區間
+  python data_loader/bet_minute_loader.py --start 2026-09-26 --end 2026-10-27   # UTC 日，半開區間
 
 讀回：
-  from loader.bet_minute_loader import load_bet_minute
+  from data_loader.bet_minute_loader import load_bet_minute
   bm = load_bet_minute('2026-10-05 04:00', '2026-10-06 04:00')   # UTC，半開區間
 """
 from __future__ import annotations
@@ -115,7 +115,7 @@ def load_bet_minute(start: str, end: str) -> pd.DataFrame:
     days = pd.date_range(s.normalize(), e, freq='D', inclusive='left')
     missing = [f'{d:%Y-%m-%d}' for d in days if not day_path(d).exists()]
     if missing:
-        raise FileNotFoundError(f'缺少 UTC 日檔：{missing}，請先執行 python loader/bet_minute_loader.py')
+        raise FileNotFoundError(f'缺少 UTC 日檔：{missing}，請先執行 python data_loader/bet_minute_loader.py')
     df = pd.concat([pd.read_parquet(day_path(d)) for d in days], ignore_index=True)
     df = df[(df['bet_minute'] >= s) & (df['bet_minute'] < e)]
     return df.sort_values(['member_account', 'bet_minute'], ignore_index=True)

@@ -11,7 +11,7 @@
 等級區間表（--intervals，只用本機快取、不連 DB）：
   10 月的版本很稀疏（一位玩家一天的版本數中位數 1），版本之間的升級由全部遊戲的下注推動，所以用重建：
       totalBet(t) = totalBet(錨點版本) − 累積下注(錨點) + 累積下注(t)
-  - 累積下注 = 全部遊戲的「玩家 × 分鐘」下注累加（loader/bet_minute_loader.py）；版本算進它那一分鐘的下注。
+  - 累積下注 = 全部遊戲的「玩家 × 分鐘」下注累加（data_loader/bet_minute_loader.py）；版本算進它那一分鐘的下注。
   - 錨點 = 每個當地日的第一版與最後一版；每個時點用它之前最近的錨點（最早的錨點之前用第一個錨點）。
   - 等級 = 已跨過的門檻數；等級只升不降，取累計最大值。一分鐘內的下注讓等級改變時，新等級從下一分鐘起算。
   - 只算指定遊戲（預設 22071）有付費下注的玩家；沒有任何版本的玩家沒有錨點，不出現在表裡。
@@ -25,12 +25,12 @@
       本等級的最後／最早出現時間、版本數（--per-level；整段期間一次查，時間為 UTC）
 
 用法（在專案根目錄執行）：
-  python loader/level_loader.py --start 2026-09-26 --end 2026-10-27               # 抓版本：當地日（UTC−4），半開區間
-  python loader/level_loader.py --start 2026-09-26 --end 2026-10-27 --intervals   # 產生區間表：UTC 日，半開區間
-  python loader/level_loader.py --start 2026-09-01 --end 2026-10-27 --per-level   # 玩家 × 等級：當地日，半開區間
+  python data_loader/level_loader.py --start 2026-09-26 --end 2026-10-27               # 抓版本：當地日（UTC−4），半開區間
+  python data_loader/level_loader.py --start 2026-09-26 --end 2026-10-27 --intervals   # 產生區間表：UTC 日，半開區間
+  python data_loader/level_loader.py --start 2026-09-01 --end 2026-10-27 --per-level   # 玩家 × 等級：當地日，半開區間
 
 讀回：
-  from loader.level_loader import load_level_docs, load_thresholds, level_of, load_intervals, level_at
+  from data_loader.level_loader import load_level_docs, load_thresholds, level_of, load_intervals, level_at
 """
 from __future__ import annotations
 
@@ -141,7 +141,7 @@ def load_level_docs(start: str, end: str) -> pd.DataFrame:
     days = pd.date_range(start, end, freq='D', inclusive='left').date
     missing = [str(d) for d in days if not doc_path(d).exists()]
     if missing:
-        raise FileNotFoundError(f'缺少等級快取 {missing}，請先執行 python loader/level_loader.py')
+        raise FileNotFoundError(f'缺少等級快取 {missing}，請先執行 python data_loader/level_loader.py')
     df = pd.concat([pd.read_parquet(doc_path(d)).assign(local_day=d) for d in days], ignore_index=True)
     return df.sort_values(['first_utc', 'id'], ignore_index=True)
 
@@ -217,7 +217,7 @@ def level_at(intervals: pl.DataFrame, points: pl.DataFrame, time_col: str = 'tim
 def load_intervals(start: str, end: str) -> pl.DataFrame:
     path = interval_path(date.fromisoformat(start), date.fromisoformat(end))
     if not path.exists():
-        raise FileNotFoundError(f'缺少 {path.name}，請先執行 python loader/level_loader.py --intervals')
+        raise FileNotFoundError(f'缺少 {path.name}，請先執行 python data_loader/level_loader.py --intervals')
     return pl.read_parquet(path)
 
 
@@ -227,14 +227,14 @@ def game_players(start: datetime, end: datetime) -> pl.DataFrame:
     files = [BET_CACHE / f'{d:%Y-%m-%d}.parquet' for d in days]
     missing = [f.name for f in files if not f.exists()]
     if missing:
-        raise FileNotFoundError(f'缺少 {GAME_ID} 注單快取 {missing}，請先執行 python loader/bet_records_loader.py')
+        raise FileNotFoundError(f'缺少 {GAME_ID} 注單快取 {missing}，請先執行 python data_loader/bet_records_loader.py')
     return (pl.scan_parquet(files, hive_partitioning=False)
             .filter((pl.col('bet_points') > 0) & (pl.col('create_at') >= start) & (pl.col('create_at') < end))
             .select('member_account').unique().collect())
 
 
 def run_intervals(args: argparse.Namespace) -> int:
-    from loader.bet_minute_loader import day_path as bet_day_path
+    from data_loader.bet_minute_loader import day_path as bet_day_path
     s_day, e_day = date.fromisoformat(args.start), date.fromisoformat(args.end)
     start, end = datetime.combine(s_day, datetime.min.time()), datetime.combine(e_day, datetime.min.time())
     thresholds = load_thresholds()
@@ -243,7 +243,7 @@ def run_intervals(args: argparse.Namespace) -> int:
     bet_files = [bet_day_path(d) for d in pd.date_range(s_day, e_day, freq='D', inclusive='left')]
     missing = [f.name for f in bet_files if not f.exists()]
     if missing:
-        raise FileNotFoundError(f'缺少全遊戲分鐘下注 {missing}，請先執行 python loader/bet_minute_loader.py')
+        raise FileNotFoundError(f'缺少全遊戲分鐘下注 {missing}，請先執行 python data_loader/bet_minute_loader.py')
     bets = pl.scan_parquet(bet_files).join(players.lazy(), on='member_account', how='semi').collect()
     log.info('%s 玩家 %s 位；有等級版本 %s 位（%.2f%%）；全遊戲分鐘下注 %s 列', GAME_ID, f'{players.height:,}',
              f'{docs["member_account"].n_unique():,}', 100 * docs['member_account'].n_unique() / players.height, f'{bets.height:,}')
@@ -288,7 +288,7 @@ def per_level_path(start: date, end: date) -> Path:
 def load_per_level(start: str, end: str) -> pd.DataFrame:
     path = per_level_path(date.fromisoformat(start), date.fromisoformat(end))
     if not path.exists():
-        raise FileNotFoundError(f'缺少 {path.name}，請先執行 python loader/level_loader.py --per-level')
+        raise FileNotFoundError(f'缺少 {path.name}，請先執行 python data_loader/level_loader.py --per-level')
     return pd.read_parquet(path)
 
 

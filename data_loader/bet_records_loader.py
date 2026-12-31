@@ -30,13 +30,13 @@ game_version：
       _manifest.csv
 
 用法：
-  python loader/bet_records_loader.py              # 預設全量（在專案根目錄執行；已抓過的日子跳過）
-  python loader/bet_records_loader.py --plan-only  # 只看規劃與預估筆數，不抓明細
-  python loader/bet_records_loader.py --start 2026-09-26 --end 2026-09-30   # 只補新的日子
-  python loader/bet_records_loader.py --include-wagers-detail  # 連同最寬欄位 wagers_detail 一起抓
+  python data_loader/bet_records_loader.py              # 預設全量（在專案根目錄執行；已抓過的日子跳過）
+  python data_loader/bet_records_loader.py --plan-only  # 只看規劃與預估筆數，不抓明細
+  python data_loader/bet_records_loader.py --start 2026-09-26 --end 2026-09-30   # 只補新的日子
+  python data_loader/bet_records_loader.py --include-wagers-detail  # 連同最寬欄位 wagers_detail 一起抓
 
 讀回：
-  from loader.bet_records_loader import load_bet_records
+  from data_loader.bet_records_loader import load_bet_records
   df = load_bet_records(start="2026-09-21", end="2026-09-22", columns=["member_account", "bet_points", "create_at"])
 """
 from __future__ import annotations
@@ -360,7 +360,7 @@ def load_bet_records(
         if (not currencies or p.parent.name.split("=", 1)[1] in currencies) and start <= p.stem < end
     )
     if not paths:
-        raise FileNotFoundError(f"{root} 下沒有符合的 parquet，請先執行 python loader/bet_records_loader.py")
+        raise FileNotFoundError(f"{root} 下沒有符合的 parquet，請先執行 python data_loader/bet_records_loader.py")
     read_cols = None
     if columns is not None:
         read_cols = list(dict.fromkeys([*columns, "currency", "create_at", "id"]))

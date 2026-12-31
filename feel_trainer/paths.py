@@ -5,7 +5,7 @@
   data/bet_records/bet_records_{商戶}_{遊戲}_tz+0/   注單逐日快取（UTC 日檔；資料夾不含日期，延伸期間只補新的日子）
   data/tags/dwt_player_game_tag_wi_test_{商戶}_{幣別}_{遊戲}_lag1w_asof/   週標籤（apply_week=W.parquet）
   data/tags/card_lastweek_{商戶}_{幣別}_{遊戲}.parquet／.json   上週是否用卡牌（tmp_tagger/ 由注單快取產生，暫代標籤表）
-  data/level/{config.yaml data.level_file}            「玩家 × 等級」區間（loader/level_loader.py --per-level）
+  data/level/{config.yaml data.level_file}            「玩家 × 等級」區間（data_loader/level_loader.py --per-level）
   {key} = {商戶}_{幣別}_{遊戲}（例：TCG_PHP_22071）
   data_modeling/{key}/dataset/{美東日}.parquet       決策點，依 session_date 一天一檔（所有 run 共用，可重跑產生）
   data_modeling/{key}/dataset/{美東日}.json          該日的建置指紋、列數、逐日統計（build 報告用）
@@ -43,12 +43,12 @@ RESULT_GROUP = "fast_slow"          # result/train_…/ 底下：fast_slow = 快
 
 
 def bet_records_dir(agent_code: str, game_id: str) -> Path:
-    """注單快取（UTC 日檔）；與 loader/bet_records_loader.py 的 cache_dir 同名。"""
+    """注單快取（UTC 日檔）；與 data_loader/bet_records_loader.py 的 cache_dir 同名。"""
     return BET_RECORDS_ROOT / f"bet_records_{agent_code}_{game_id}_tz+0"
 
 
 def tag_dir(agent_code: str, currency: str, game_id: str) -> Path:
-    """週標籤快取（延遲一週、往回取最新）；與 loader/tag_loader.py 的 cache_dir 同名。"""
+    """週標籤快取（延遲一週、往回取最新）；與 data_loader/tag_loader.py 的 cache_dir 同名。"""
     return TAG_ROOT / f"dwt_player_game_tag_wi_test_{agent_code}_{currency}_{game_id}_lag1w_asof"
 
 
@@ -58,7 +58,7 @@ def card_tag_path(agent_code: str, currency: str, game_id: str) -> Path:
 
 
 def level_path(file_name: str) -> Path:
-    """「玩家 × 等級」區間檔（config.yaml data.level_file；loader/level_loader.py --per-level 產生）。"""
+    """「玩家 × 等級」區間檔（config.yaml data.level_file；data_loader/level_loader.py --per-level 產生）。"""
     return LEVEL_ROOT / file_name
 
 

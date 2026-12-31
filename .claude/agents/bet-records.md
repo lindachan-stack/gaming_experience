@@ -27,7 +27,7 @@ model: inherit
 - 精確 rollup（非近似），資料量約 `bet_records` 的 1/1000。
 - **TTL 3 年**，更早的資料只在 `bet_records`。
 - 注數要用 `sum(game_count)`，不是 `count()`（`count()` 是小時桶數）。
-- ⚠️ 本專案實測 pre_agg 會整小時缺漏或少算（例：2026-08-01 UTC 18–23 時整段沒有、08-14 缺 1 小時）；只拿來對照，不用它規劃或取代 `bet_records` 的逐筆資料（見 `loader/bet_records_loader.py` 的說明）。
+- ⚠️ 本專案實測 pre_agg 會整小時缺漏或少算（例：2026-08-01 UTC 18–23 時整段沒有、08-14 缺 1 小時）；只拿來對照，不用它規劃或取代 `bet_records` 的逐筆資料（見 `data_loader/bet_records_loader.py` 的說明）。
 
 ---
 
@@ -46,7 +46,7 @@ model: inherit
 - `game_id` 是 **String** → 傳 `'22071'`，不可傳 `22071`。
 - 快取：`data/bet_records/bet_records_{agent_code}_{game_id}_tz+0/currency={幣別}/{YYYY-MM-DD}.parquet`（UTC 日檔；`_manifest.csv` 記逐日列數）。
 
-**標準取數**（逐筆，只補缺的日子）：`python loader/bet_records_loader.py --start … --end …`（UTC 日期，半開區間）；讀快取用 `load_bet_records()`。
+**標準取數**（逐筆，只補缺的日子）：`python data_loader/bet_records_loader.py --start … --end …`（UTC 日期，半開區間）；讀快取用 `load_bet_records()`。
 
 ---
 

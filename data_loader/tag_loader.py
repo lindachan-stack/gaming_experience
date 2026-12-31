@@ -35,13 +35,13 @@
       _manifest.csv（本次區間內的注單週以新結果取代，其餘保留）
 
 用法（在專案根目錄執行）：
-  python loader/tag_loader.py
-  python loader/tag_loader.py --plan-only      # 只列每個注單週的預估玩家數
-  python loader/tag_loader.py --no-cache       # 重新抓 DB 當下最新資料
-  python loader/tag_loader.py --start 2026-09-28 --end 2026-10-05   # 只補新的注單週
+  python data_loader/tag_loader.py
+  python data_loader/tag_loader.py --plan-only      # 只列每個注單週的預估玩家數
+  python data_loader/tag_loader.py --no-cache       # 重新抓 DB 當下最新資料
+  python data_loader/tag_loader.py --start 2026-09-28 --end 2026-10-05   # 只補新的注單週
 
 讀回：
-  from loader.tag_loader import load_tags
+  from data_loader.tag_loader import load_tags
   tags = load_tags(start="2026-09-21", end="2026-09-28")
 """
 from __future__ import annotations
@@ -286,7 +286,7 @@ def load_tags(
     weeks = {f"apply_week={w:%Y-%m-%d}" for w in bet_weeks(start, end)}
     paths = sorted(p for p in root.glob("apply_week=*.parquet") if p.stem in weeks)
     if not paths:
-        raise FileNotFoundError(f"{root} 下沒有 parquet，請先執行 python loader/tag_loader.py")
+        raise FileNotFoundError(f"{root} 下沒有 parquet，請先執行 python data_loader/tag_loader.py")
     read_cols = None
     if columns is not None:
         read_cols = list(dict.fromkeys([*columns, "apply_week_start", "start_date", "tag_age_weeks", "member_account"]))

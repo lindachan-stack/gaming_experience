@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""loader/level_loader.py 的等級區間表：錨點版本＋全遊戲分鐘下注 → 玩家在各時段的等級（合成資料，不連 DB）。"""
+"""data_loader/level_loader.py 的等級區間表：錨點版本＋全遊戲分鐘下注 → 玩家在各時段的等級（合成資料，不連 DB）。"""
 from __future__ import annotations
 
 from datetime import datetime
@@ -7,7 +7,7 @@ from datetime import datetime
 import numpy as np
 import polars as pl
 
-from loader.level_loader import anchors_of, build_intervals, level_at
+from data_loader.level_loader import anchors_of, build_intervals, level_at
 
 TH = np.array([100, 300, 600])            # 累積下注 ≥ 100 → 1 級、≥ 300 → 2 級、≥ 600 → 3 級
 START, END = datetime(2026, 10, 5), datetime(2026, 10, 6)

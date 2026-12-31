@@ -213,7 +213,7 @@ ORDER BY first_mt, id
   用 `totalBet(t) = totalBet(錨點版本) − 週內累積下注(錨點) + 週內累積下注(t)` 重建，
   累積下注取自 `bet_records`（分鐘粒度），再以 5.1 的門檻換成等級（已跨過的門檻數）。
   2026-10-05 單日驗證：用另一個版本檢驗，重建後的等級與實際一致 99.0%；
-  本專案的取數見 `loader/level_loader.py`（等級版本）與 `loader/bet_minute_loader.py`（全遊戲分鐘下注）。
+  本專案的取數見 `data_loader/level_loader.py`（等級版本）與 `data_loader/bet_minute_loader.py`（全遊戲分鐘下注）。
 
 **6.2 版本列**
 

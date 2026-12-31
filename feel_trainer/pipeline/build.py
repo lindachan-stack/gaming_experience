@@ -89,7 +89,7 @@ PART_COLUMNS = (
     PLAYER, "spin_ts", "session_date", "session_id", "session_spin_idx", "week_start",
     "game_version", "arm", "arm_ratio", *(f for f in FEATURES if f not in LEVEL_FEATURES), *LABEL_COLUMNS,
 )
-# 6.6 等級區間檔（loader/level_loader.py --per-level）：檔名結尾 _{起}_{迄}.parquet（當地日，UTC−4）
+# 6.6 等級區間檔（data_loader/level_loader.py --per-level）：檔名結尾 _{起}_{迄}.parquet（當地日，UTC−4）
 LEVEL_READ_COLUMNS = ("member_account", "level", "last_utc")
 LEVEL_FILE_DAYS = re.compile(r"_(\d{8})_(\d{8})\.parquet$")
 SESSION_ID_STRIDE = 1000      # dataset 的 session_id = session_date（yyyymmdd）× 1000 ＋ 該玩家當天第幾個 session
@@ -541,7 +541,7 @@ def load_tag_rows(tag_dir: Path, week_starts: list[date]) -> dict[date, pl.DataF
         elif weekly:
             out[w] = pl.concat([pl.read_parquet(f, columns=list(TAG_READ_COLUMNS)) for f in weekly], how="diagonal_relaxed")
         else:
-            raise DataCheckError(f"標籤快取 {tag_dir} 沒有 apply_week={w} 的檔案，請先執行 loader/tag_loader.py")
+            raise DataCheckError(f"標籤快取 {tag_dir} 沒有 apply_week={w} 的檔案，請先執行 data_loader/tag_loader.py")
     return out
 
 
@@ -621,7 +621,7 @@ def check_level_coverage(path: Path, days: list[date]) -> None:
     start, end = (datetime.strptime(x, "%Y%m%d").date() for x in m.groups())
     outside = [str(d) for d in days if d < start or d + timedelta(days=1) > end]
     if outside:
-        raise DataCheckError(f"等級區間檔 {path.name} 涵蓋不到 {outside}；請用 loader/level_loader.py --per-level 抓更長的期間，"
+        raise DataCheckError(f"等級區間檔 {path.name} 涵蓋不到 {outside}；請用 data_loader/level_loader.py --per-level 抓更長的期間，"
                              "並改 config.yaml 的 data.level_file")
 
 
@@ -632,14 +632,14 @@ def check_supplements(cfg: dict, days: list[date]) -> None:
     check_level_coverage(level_path(cfg["data"]["level_file"]), days)
     if not level_path(cfg["data"]["level_file"]).exists():
         raise DataCheckError(f"找不到等級區間檔 {rel(level_path(cfg['data']['level_file']))}，"
-                             "請先執行 python loader/level_loader.py --per-level")
+                             "請先執行 python data_loader/level_loader.py --per-level")
     weeks = sorted({d - timedelta(days=d.weekday()) for d in days})
     load_card_rows(card_tag_path(cfg["data"]["agent_code"], cfg["data"]["currency"], cfg["data"]["game_id"]), weeks)
 
 
 def load_level_rows(path: Path, players: pl.Series) -> pl.DataFrame:
     if not path.exists():
-        raise DataCheckError(f"找不到等級區間檔 {rel(path)}，請先執行 python loader/level_loader.py --per-level")
+        raise DataCheckError(f"找不到等級區間檔 {rel(path)}，請先執行 python data_loader/level_loader.py --per-level")
     return pl.read_parquet(path, columns=list(LEVEL_READ_COLUMNS)).join(players.unique().to_frame(), on=PLAYER, how="semi")
 
 
