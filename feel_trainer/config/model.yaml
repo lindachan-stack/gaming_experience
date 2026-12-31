@@ -6,7 +6,7 @@
 # - 特徵在決策點那一手「下注後、開獎前」計算，都不用當手的開獎結果。
 #   「今日」= 美東 0 點起、到當手之前的所有付費手（與遊戲端水池一致）；今日首手的比率類特徵是 0 ÷ 0 → 缺值。
 #
-# 結構：共用（fast、tags、categories、missing）→ 快層＋慢層的實驗（feel_trainer）→ 快層分層的實驗（本機 fast_tagger）。
+# 結構：共用（fast、tags、categories、missing）→ 快層＋慢層的實驗（feel_trainer）→ 快層分層的實驗（fast_tagger）。
 #
 # 執行：bash run_experiments.sh                                    # 依 experiments_fast_slow 的順序全部跑完並比較
 #      python -m feel_trainer.cli run --split all --tags lifecycle   # 只跑一組
@@ -93,8 +93,8 @@ experiments_fast_slow:                   # 要跑的實驗；順序 = 實驗比�
   - {split: value,     tags: none}       # value 分群只建模低／中／高（config.yaml splits.groups.value）
   - {split: value,     tags: lifecycle}
 
-# ════════ 快層分層（本機 fast_tagger）：結果在 result/train_…/fast/ ════════
-# 快層分層：只給本機的 fast_tagger/ 用（python -m fast_tagger.cli），feel_trainer 不讀 fast_splits、experiments_fast。
+# ════════ 快層分層（fast_tagger）：結果在 result/train_…/fast/ ════════
+# 快層分層：只給 fast_tagger/ 用（python -m fast_tagger.cli），feel_trainer 不讀 fast_splits、experiments_fast。
 # 每個分層 = 一個快層欄位 × 分位數，各層各建一棵樹；樹的 X = fast ＋ tags[該實驗的 tags]，分層用的欄位仍在 X 中。
 # 切點兩種：
 #   固定（沒有 window_hours）：每次 run 用訓練期間的決策點（w_cap 加權）算一次，整個驗證期間都用它；群名帶範圍，例如「注額≤1.8」。

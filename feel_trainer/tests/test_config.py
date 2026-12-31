@@ -59,7 +59,7 @@ def test_experiment_paths_stem_and_evaluation_dir():
 
 
 def test_result_dir_is_grouped_under_fast_slow():
-    """output 是 output/{run}/；給人看的成果放 result/train_…/fast_slow/（result/train_…/fast/ 留給本機 fast_tagger/）；result 不分 key。"""
+    """output 是 output/{run}/；給人看的成果放 result/train_…/fast_slow/（result/train_…/fast/ 留給 fast_tagger/）；result 不分 key。"""
     rp = paths.run_paths("TCG_PHP_22071/train_a_valid_b")
     assert rp.output_dir == paths.OUTPUT_ROOT / "TCG_PHP_22071" / "train_a_valid_b"
     assert rp.result_run_dir == paths.RESULT_ROOT / "train_a_valid_b"

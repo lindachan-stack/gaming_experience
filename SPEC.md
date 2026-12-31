@@ -34,7 +34,7 @@
 | 每份資料只存一份 | 注單與標籤快取的資料夾不含日期，延伸期間只補抓缺的日子；dataset 依 `session_date` 一天一檔，所有 run 共用，build 只建還沒有（或已過期）的日子；分桶是 build 中的暫存，結束即刪 |
 | 訓練期間／驗證期間 | 時間外驗證：session 起點落在 `train_start`～`train_end` 的決策點訓練決策樹，`valid_start`～`valid_end`（須晚於 `train_end`，中間可以空幾天）的決策點評估 AUC 與葉子 × arm。同一玩家可同時出現在訓練與驗證，同一個 session 不會 |
 | 決策點歸屬日 | session 起點的美東日期（`session_date`）。跨午夜的 session 整段歸起點那天，所以訓練與驗證交界的 session 歸訓練。午夜後決策點的日水池特徵仍依遊戲端 0 點重置 |
-| 輸出路徑 `{run}` | `output` 底下的 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`（驗證只有一天時只寫一個日期），例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/`；給人看的成果放 `result/train_…/`（不分商戶；底下 `fast_slow/` = 快層＋慢層的實驗頁、`fast/` = 本機 `fast_tagger/` 的快層分層頁、`deliver/` = 交付檔） |
+| 輸出路徑 `{run}` | `output` 底下的 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`（驗證只有一天時只寫一個日期），例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/`；給人看的成果放 `result/train_…/`（不分商戶；底下 `fast_slow/` = 快層＋慢層的實驗頁、`fast/` = `fast_tagger/` 的快層分層頁、`deliver/` = 交付檔） |
 | dataset 欄位順序 | 索引（`member_account`、`spin_ts`、`session_date`、`session_id`、`session_spin_idx`、`week_index`）→ 遊戲版本（`game_version`、`arm`、`arm_ratio`）→ 快層 `GP_` → 快層 `SY_` → 快層 `NGP_` → 慢層 `TAG_` → 分群 `SEG_` → Y／權重（`churnNext20`、`w_cap`）。`session_id` = `session_date` 的 yyyymmdd × 1000 ＋ 該玩家當天第幾個 session |
 
 ---
@@ -82,7 +82,7 @@ gaming_experience/
 │   ├── paths.py                      # 所有路徑集中定義
 │   ├── config/
 │   │   ├── config.yaml
-│   │   └── model.yaml                # 共用的 X（fast、tags、categories、missing）＋ 兩套實驗清單（experiments_fast_slow；本機 fast_tagger 的 fast_splits、experiments_fast）（第 8 節）
+│   │   └── model.yaml                # 共用的 X（fast、tags、categories、missing）＋ 兩套實驗清單（experiments_fast_slow；fast_tagger 的 fast_splits、experiments_fast）（第 8 節）
 │   ├── pipeline/                     # 建資料集（build）
 │   │   ├── data.py                   # 第一段：日檔 → 分桶（暫存）
 │   │   ├── build.py                  # 第二段：逐手序列、狀態、Y、決策點、特徵 → 逐日 dataset
@@ -100,6 +100,7 @@ gaming_experience/
 │   │   ├── compare.py                # 8.2：實驗比較 summary.json
 │   │   └── evaluate.py               # 主流程：每個實驗一份評估結果
 │   └── tests/
+├── fast_tagger/                      # 快層分層的決策樹比較（model.yaml 的 fast_splits、experiments_fast；說明在 fast_tagger/README.md）
 ├── data_modeling/{agent_code}_{currency}_{game_id}/   # 建模樣本：build 從 data/ 算出（可重跑產生）
 │   ├── dataset/                      # 逐日 dataset，所有 run 共用
 │   │   ├── {日期}.parquet            # session_date = 該日的決策點
@@ -114,7 +115,7 @@ gaming_experience/
 ├── result/train_…_valid_…/           # 給人看的成果（不分 key；名稱 = {run} 去掉 key）
 │   ├── build/                        # data_quality_report.md、build_report.md（dataset 層級，兩組實驗共用）
 │   ├── fast_slow/                    # 快層＋慢層的實驗頁（本機 reporter/）
-│   ├── fast/                         # 快層分層（本機 fast_tagger/）的頁面
+│   ├── fast/                         # 快層分層（fast_tagger/）的頁面
 │   └── deliver/                      # 交付檔：每個實驗一個資料夾（V2實驗{編號}_…），加上共用的 pick_arm.py、tag_data、特徵計算說明
 ├── result/analysis/                  # 臨時分析的圖、表與程式（手動執行，與 run 無關；不封存）
 ├── delete/                           # 不再使用的檔案，保留原本的路徑（本機，不在 repo）
@@ -130,7 +131,7 @@ gaming_experience/
 
 頁面（`result/train_…/fast_slow/summary.html`、每個實驗一頁）與交付檔（`result/train_…/deliver/`；共用的 `pick_arm.py`、tag_data、特徵計算說明也在這裡）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。指令（抓資料、build、run、evaluate、compare）與參數見 `README.md`。
 
-`model.yaml` 的 `fast_splits`、`experiments_fast`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_trainer` 不讀，由本機的 `fast_tagger/` 執行，輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/train_…/fast/`，說明在 `fast_tagger/README.md`。
+`model.yaml` 的 `fast_splits`、`experiments_fast`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_trainer` 不讀，由 `fast_tagger/` 執行（頁面與交付要用本機的 `reporter/`），輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/train_…/fast/`，說明在 `fast_tagger/README.md`。
 
 - 所有實驗共用同一份逐日 dataset，結果可直接比較。
 - 實驗 = split × tags，清單與順序在 `model.yaml` 的 `experiments_fast_slow`（實驗比較依此排序）：

@@ -65,7 +65,7 @@ def apply_regroup(df: pd.DataFrame, regroup: dict[str, dict[str, str]] | None) -
 # ---------------------------------------------------------------------------
 def load_model_config(path: Path = MODEL_CONFIG_PATH) -> dict:
     """讀 model.yaml。共用：fast、tags、categories、missing；本程式的實驗清單：experiments_fast_slow；
-    fast_splits、experiments_fast 給本機 fast_tagger 用，原樣保留。回傳時本程式的實驗清單放在 mcfg["experiments"]。"""
+    fast_splits、experiments_fast 給 fast_tagger 用，原樣保留。回傳時本程式的實驗清單放在 mcfg["experiments"]。"""
     with open(path, encoding="utf-8") as f:
         mcfg = yaml.safe_load(f) or {}
     labels: dict[str, str] = {}

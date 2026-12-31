@@ -16,8 +16,8 @@
   output/{run}/state_debug/        build 時隨機 5 位玩家的完整逐手狀態
   result/train_…/build/            build 報告（data_quality_report.md、build_report.md；dataset 層級，快層與快＋慢層共用；result 不分 key，train_… 是 {run} 去掉 key）
   result/train_…/fast_slow/        快層＋慢層的實驗頁（本機 reporter/ 寫入）
-  result/train_…/fast/             快層分層（本機 fast_tagger/）的頁面
-  result/train_…/deliver/          交付檔（本機 reporter/、fast_tagger/ 寫入）：每個實驗一個資料夾與共用檔
+  result/train_…/fast/             快層分層（fast_tagger/）的頁面
+  result/train_…/deliver/          交付檔（本機 reporter/ 與 fast_tagger/ 寫入）：每個實驗一個資料夾與共用檔
   result/analysis/                 臨時分析的圖、表與程式（手動執行，與 run 無關）
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ LEVEL_ROOT = DATA_DIR / "level"
 DATA_MODELING_ROOT = PROJECT_ROOT / "data_modeling"   # 逐日 dataset（建模樣本，由 build 從 data/ 算出）
 OUTPUT_ROOT = PROJECT_ROOT / "output"
 RESULT_ROOT = PROJECT_ROOT / "result"
-RESULT_GROUP = "fast_slow"          # result/train_…/ 底下：fast_slow = 快層＋慢層的實驗（本程式）；fast = 快層分層（本機 fast_tagger/）；deliver = 交付檔
+RESULT_GROUP = "fast_slow"          # result/train_…/ 底下：fast_slow = 快層＋慢層的實驗（本程式）；fast = 快層分層（fast_tagger/）；deliver = 交付檔
 
 
 def bet_records_dir(agent_code: str, game_id: str) -> Path:
