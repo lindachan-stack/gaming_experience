@@ -19,6 +19,15 @@ MODEL_CONFIG=feel_trainer/config/my_model.yaml bash run_experiments.sh   # 換�
 
 換訓練期間／驗證期間：改 `config.yaml` 的 `data` 再跑 `--build`；不同期間的結果放在不同資料夾，不會覆蓋。
 
+保留預設設定、另跑一個期間：用另一份設定檔（`--config` 放在子指令前面）。11 月期間（代號 V2b）：
+
+```bash
+python -m feel_trainer.cli --config feel_trainer/config/config_V2b.yaml build --provisional-arm
+python -m feel_trainer.cli --config feel_trainer/config/config_V2b.yaml run --model-config feel_trainer/config/model_V2b.yaml
+python -m feel_trainer.cli --config feel_trainer/config/config_V2b.yaml evaluate --model-config feel_trainer/config/model_V2b.yaml
+python -m reporter.cli --config feel_trainer/config/config_V2b.yaml pages      # 本機
+```
+
 ## 補抓資料（只抓缺的日子）
 
 ```bash

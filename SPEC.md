@@ -20,7 +20,7 @@
 
 | 項目 | 定義 |
 |---|---|
-| 時區 | 美東 `America/New_York`（自動處理夏令／冬令）；快取 `create_at` 為 UTC，讀入即轉換 |
+| 時區 | 美東 `America/New_York`（自動處理夏令／冬令）。各來源的時區：注單 `create_at` 為 UTC、週標籤以 UTC 換週、玩家等級表為固定 UTC−4（不隨冬令改變，`level_loader` 落地時已換成 UTC）；讀入後一律換成美東，切日、切週、報告與交付都用美東 |
 | 玩家鍵／排序 | `member_account`；依 `member_account`、`create_at` 穩定排序（同秒保留檔內 `id` 順序） |
 | 付費手 | `bet_points > 0` |
 | 免費局／Jackpot | `bet_points = 0`，併入同玩家前一個付費手 |
@@ -53,7 +53,7 @@
 | 資料 | 快取 | 範圍 |
 |---|---|---|
 | bet_records | `data/bet_records/bet_records_TCG_22071_tz+0/`（UTC 日檔） | UTC 2026-08-01 起，逐日累積 |
-| 週標籤 | `data/tags/dwt_player_game_tag_wi_test_TCG_PHP_22071_lag1w_asof/`（每個套用週一檔） | 標籤自 202619（05-04 起），所有玩家 |
+| 週標籤 | `data/tags/dwt_player_game_tag_wi_test_TCG_PHP_22071_lag1w_asof/`（每個套用週一檔） | 標籤表最早是 2026-03-02 那週，所有玩家 |
 | 上週是否用卡牌 | `data/tags/card_lastweek_TCG_PHP_22071.parquet`／`.json`（`tmp_tagger/card.py` 由注單快取產生） | 前一週整週在注單快取內的套用週 |
 | 玩家等級 | `data/level/` 中 `config.yaml` `data.level_file` 指定的「玩家 × 等級」區間檔（`loader/level_loader.py --per-level`） | 檔名的當地日期間（UTC−4） |
 
@@ -368,6 +368,7 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 | `all` | `TAG_lifecycle`、`TAG_value_combined`、`TAG_card`，以及週標籤表其他 6 個類別標籤：`TAG_bet_points`（總下注額）、`TAG_avg_bet_points`（平均下注額）、`TAG_bet_counts`（下注手數）、`TAG_fund_level`（資金水位）、`TAG_buy_feature`（購買特色）、`TAG_bet_intensity`（下注強度） |
 
 - 決策點所在美東週為 W，取該玩家 `week_index` < W 的**最新一筆**（含補零列）。
+- 標籤表的週以 UTC 週一 0 點換週，比美東早 4 小時（冬令 5 小時）：W − 1 週的標籤在美東 W 週開始前就已截止，不會用到 W 週的資料；美東週日最後 4～5 小時的下注算進標籤表的下一週，只在這段時間才開始玩的玩家會是無紀錄。
 - 完全沒有紀錄 → `TAG_lifecycle` = 新手、`TAG_value_combined` 與其他 6 個類別標籤 = 無紀錄。
 - 流失併入回流：dataset 與 build 報告保留原本六類；run、evaluate 讀入時依 `config.yaml` 的 `regroup` 把 `TAG_lifecycle` 與 `SEG_lifecycle` 的流失改成回流，X、傾向分數、分群都只看到五類。改 `regroup` 不用重新 build，要重跑 run。
 - 只讀 `member_account`、`week_index`、`is_zero_fill`、`lifecycle_tag`、`value_combined_tag`，以及 `bet_points_tag`、`avg_bet_points_tag`、`bet_counts_tag`、`fund_level_tag`、`buy_feature_tag`、`bet_intensity_tag`（各對應上表的 `TAG_` 欄位，類別照標籤表，不併類；one-hot 依訓練資料出現的全部類別）。週標籤表其他類別欄位在所有週都是空值，不讀。
