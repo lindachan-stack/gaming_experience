@@ -10,7 +10,7 @@
 所以不同 run 可以共用同一天。下列任一項改變時該日視為過期，build 會重建：
   指紋 = build 相關設定（data.pre_hours、post_hours、level_file、labels、weighting、features.derived、modules.version_map）
          ＋ pipeline/data.py、build.py 的程式內容；
-  注單快取中用到的日檔列數、或標籤快取（含 tmp_tagger 的卡牌週檔）中用到的週有變（重抓過）；
+  注單快取中用到的日檔列數、或標籤快取中用到的週有變（重抓過）；
   建置時注單快取尾端不足（R7 後段不足，該日有 session 因看不完 Y 被截掉），而現在的快取已經補上。
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import polars as pl
 
-from feel_trainer.paths import PACKAGE_DIR, StorePaths, bet_records_dir, card_tag_path, rel, tag_dir
+from feel_trainer.paths import PACKAGE_DIR, StorePaths, bet_records_dir, rel, tag_dir
 from feel_trainer.pipeline.data import et_midnight
 
 OK = "ok"
@@ -79,7 +79,7 @@ def current_raw_rows(cfg: dict) -> dict[str, int]:
 
 
 def current_tag_weeks(cfg: dict) -> dict[str, dict]:
-    """標籤快取 manifest：apply_week → {rows, max_etl_time, card}；card = 卡牌週檔該套用週的 {players, rows}。"""
+    """標籤快取 manifest：apply_week → {rows, max_etl_time}。"""
     key = (cfg["data"]["agent_code"], cfg["data"]["currency"], cfg["data"]["game_id"])
     path = tag_dir(*key) / "_manifest.csv"
     out: dict[str, dict] = {}
@@ -87,10 +87,6 @@ def current_tag_weeks(cfg: dict) -> dict[str, dict]:
         m = pl.read_csv(path, infer_schema=False)
         out = {r["apply_week_start"]: {"rows": int(float(r["actual_rows"])), "max_etl_time": r["max_etl_time"]}
                for r in m.iter_rows(named=True) if r["actual_rows"] not in (None, "")}
-    card = card_tag_path(*key).with_suffix(".json")
-    if card.exists():
-        for w, v in _read_json(card)["apply_weeks"].items():
-            out.setdefault(w, {})["card"] = v
     return out
 
 

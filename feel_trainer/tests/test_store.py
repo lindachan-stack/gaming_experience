@@ -89,18 +89,6 @@ def test_tag_refetch_makes_day_stale(env):
     assert st.day_status(cfg, store, [D1])[D1] == "標籤快取已重抓"
 
 
-def test_card_tag_rerun_makes_day_stale(env):
-    """tmp_tagger 的卡牌週檔（該日所在套用週的玩家數／列數）變了 → 標籤快取已重抓。"""
-    import json
-    cfg, store = env
-    write_day(cfg, store, D1, "b1")
-    card = paths.card_tag_path("TCG", "PHP", "22071").with_suffix(".json")
-    card.write_text(json.dumps({"apply_weeks": {"2026-09-28": {"players": 5, "rows": 9}}}))
-    assert st.day_status(cfg, store, [D1])[D1] == st.OK          # 別週的變動不影響
-    card.write_text(json.dumps({"apply_weeks": {"2026-09-21": {"players": 5, "rows": 9}}}))
-    assert st.day_status(cfg, store, [D1])[D1] == "標籤快取已重抓"
-
-
 def test_load_dataset_and_prune_builds(env):
     cfg, store = env
     write_day(cfg, store, D1, "b1")

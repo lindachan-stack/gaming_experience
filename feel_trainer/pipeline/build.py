@@ -11,7 +11,7 @@
   ⑤ add_weights           附加 w_cap，不刪列（5.5）
   ⑥ add_features          快層特徵（第 6 節；SY_slotLevel 除外）
 合併後：attach_slot_level  當手的玩家等級（6.6，等級區間檔）
-        attach_tags        每個決策點取該玩家 week_index < W 的最新一筆標籤、上週是否用卡牌、分群欄位（7、8.1）
+        attach_tags        每個決策點取該玩家 week_index < W 的最新一筆標籤、分群欄位（7、8.1）
 → 依 session_date 一天一檔寫入逐日 dataset（store.py）。
 ③ 之後只篩選列或附加欄位，不平移、不重算（5.0）。
 
@@ -21,7 +21,6 @@ dataset 欄位順序見 DATASET_COLUMNS。
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 import shutil
@@ -43,7 +42,7 @@ from feel_trainer.pipeline.data import (
     peak_rss_mb,
 )
 from feel_trainer.pipeline.store import current_tag_weeks, write_json
-from feel_trainer.paths import RunPaths, StorePaths, card_tag_path, level_path, rel, tag_dir
+from feel_trainer.paths import RunPaths, StorePaths, level_path, rel, tag_dir
 
 N_DEBUG_PLAYERS = 5
 PLAYER = "member_account"
@@ -109,7 +108,7 @@ TAG_READ_COLUMNS = ("member_account", "week_index", "is_zero_fill", "lifecycle_t
 NEW_PLAYER_LIFECYCLE = "新手"
 NO_RECORD_VALUE = "無紀錄"
 TAG_SOURCE_PREV, TAG_SOURCE_OLDER, TAG_SOURCE_NONE = "W-1", "更早", "無紀錄"
-TAG_FEATURES = ("TAG_lifecycle", "TAG_value_combined", "TAG_card", *EXTRA_TAGS)   # 可放進 X 的慢層欄位（第 7 節）
+TAG_FEATURES = ("TAG_lifecycle", "TAG_value_combined", *EXTRA_TAGS)   # 可放進 X 的慢層欄位（第 7 節）
 TAG_COLUMNS = (*TAG_FEATURES, "TAG_source", "TAG_week_index", "TAG_is_zero_fill")
 SEG_COLUMNS = ("SEG_lifecycle", "SEG_value")              # split = lifecycle／value（8.1）
 
@@ -561,32 +560,13 @@ def latest_tags(rows: pl.DataFrame, week_start: date) -> pl.DataFrame:
     )
 
 
-def load_card_rows(path: Path, week_starts: list[date]) -> dict[date, pl.DataFrame]:
-    """上週是否用卡牌（第 7 節，tmp_tagger 產生）：套用週 W → 在 W − 1 週有卡牌局的玩家。
-    W − 1 週不完整（不在 manifest 的 apply_weeks）時不能判為 0 → DataCheckError。"""
-    meta_path = path.with_suffix(".json")
-    if not path.exists() or not meta_path.exists():
-        raise DataCheckError(f"找不到卡牌週檔 {rel(path)}，請先執行 python -m tmp_tagger.card")
-    known = set(json.loads(meta_path.read_text(encoding="utf-8"))["apply_weeks"])
-    missing = [str(w) for w in week_starts if str(w) not in known]
-    if missing:
-        raise DataCheckError(f"卡牌週檔沒有套用週 {missing}（前一週不在注單快取內），請補抓注單後重跑 python -m tmp_tagger.card")
-    rows = pl.read_parquet(path, columns=["apply_week", PLAYER])
-    return {w: rows.filter(pl.col("apply_week") == w).select(PLAYER).unique() for w in week_starts}
-
-
-def attach_tags(ds: pl.DataFrame, tag_rows: dict[date, pl.DataFrame], card_rows: dict[date, pl.DataFrame]) -> pl.DataFrame:
+def attach_tags(ds: pl.DataFrame, tag_rows: dict[date, pl.DataFrame]) -> pl.DataFrame:
     """依決策點所在美東週 W 附加 week_index（= W）、TAG_ 慢層欄位與 SEG_ 分群欄位（只附加欄位）。
 
     week_index 是決策點自己的週；TAG_week_index 是實際取到的那筆標籤的週（< W 的最新一筆，無紀錄為空）。
-    TAG_card：W − 1 週（週一～週日）有卡牌局 → 1，否則 0（card_rows[W] 是那些玩家）。
     EXTRA_TAGS（總下注額等 6 個類別標籤）：與價值等級相同，無紀錄 → 「無紀錄」。
     分群（8.1）：SEG_lifecycle = TAG_lifecycle、SEG_value = TAG_value_combined。
     """
-    cards = pl.concat([rows.select(PLAYER).with_columns(week_start=pl.lit(w), TAG_card=pl.lit(1, pl.Int8))
-                       for w, rows in card_rows.items()])
-    ds = ds.join(cards, on=[PLAYER, "week_start"], how="left", maintain_order="left") \
-        .with_columns(pl.col("TAG_card").fill_null(0))
     tags = pl.concat([latest_tags(rows, w).with_columns(week_start=pl.lit(w)) for w, rows in tag_rows.items()])
     week_idx = {w: iso_week_index(w) for w in tag_rows}
     prev_idx = {w: iso_week_index(w - timedelta(weeks=1)) for w in tag_rows}
@@ -626,15 +606,13 @@ def check_level_coverage(path: Path, days: list[date]) -> None:
 
 
 def check_supplements(cfg: dict, days: list[date]) -> None:
-    """build 前先查：等級區間檔涵蓋這些日子、卡牌週檔有這些日子所在週（缺了在第一段之前就停下）。"""
+    """build 前先查：等級區間檔涵蓋這些日子且存在（缺了在第一段之前就停下）。"""
     if not days:
         return
     check_level_coverage(level_path(cfg["data"]["level_file"]), days)
     if not level_path(cfg["data"]["level_file"]).exists():
         raise DataCheckError(f"找不到等級區間檔 {rel(level_path(cfg['data']['level_file']))}，"
                              "請先執行 python data_loader/level_loader.py --per-level")
-    weeks = sorted({d - timedelta(days=d.weekday()) for d in days})
-    load_card_rows(card_tag_path(cfg["data"]["agent_code"], cfg["data"]["currency"], cfg["data"]["game_id"]), weeks)
 
 
 def load_level_rows(path: Path, players: pl.Series) -> pl.DataFrame:
@@ -790,8 +768,7 @@ def run_stage2(cfg: dict, meta: dict, provisional_arm: bool, store: StorePaths, 
     weeks = sorted(ds["week_start"].unique().to_list())
     tdir = tag_dir(cfg["data"]["agent_code"], cfg["data"]["currency"], cfg["data"]["game_id"])
     ds = attach_slot_level(ds, load_level_rows(level_path(cfg["data"]["level_file"]), ds[PLAYER]))
-    ds = attach_tags(ds, load_tag_rows(tdir, weeks), load_card_rows(card_tag_path(
-        cfg["data"]["agent_code"], cfg["data"]["currency"], cfg["data"]["game_id"]), weeks))
+    ds = attach_tags(ds, load_tag_rows(tdir, weeks))
     log.info("附加等級、標籤與分群欄位：%.1fs", time.time() - tag_t)
 
     tags_now = current_tag_weeks(cfg)

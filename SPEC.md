@@ -9,7 +9,7 @@
 
 - 第 10、11 節尚未實作；其他各節都有第 13 節的對應測試。
 - 可調參數放 `config.yaml`（第 3 節）；決策樹要放進 X 的欄位放 `model.yaml`（第 8 節）；0.1 的常數寫成程式中的具名常數。
-- 只讀快取，本專案不新增連 DB 的程式。bet_records 以 polars 逐日檔讀取；標籤讀 `tag_loader` 落地的快取；玩家等級讀 `level_loader --per-level` 的等級區間檔；上週是否用卡牌讀 `tmp_tagger` 由注單快取產生的週檔。
+- 只讀快取，本專案不新增連 DB 的程式。bet_records 以 polars 逐日檔讀取；標籤讀 `tag_loader` 落地的快取；玩家等級讀 `level_loader --per-level` 的等級區間檔。
 - 特徵只能用開獎前已知的資訊（6.1）。
 - 逐手狀態與 Y 必須在完整逐手序列上算完，之後才能挑決策點、加權；之後只能篩選列或附加欄位，不得平移或重算（5.0）。
 - 不計算模組賠率表，模組 RTP 只用設計值；不使用現有分派規則。
@@ -54,7 +54,6 @@
 |---|---|---|
 | bet_records | `data/bet_records/bet_records_TCG_22071_tz+0/`（UTC 日檔） | UTC 2026-08-01 起，逐日累積 |
 | 週標籤 | `data/tags/dwt_player_game_tag_wi_test_TCG_PHP_22071_lag1w_asof/`（每個套用週一檔） | 標籤表最早是 2026-03-02 那週，所有玩家 |
-| 上週是否用卡牌 | `data/tags/card_lastweek_TCG_PHP_22071.parquet`／`.json`（`tmp_tagger/card.py` 由注單快取產生） | 前一週整週在注單快取內的套用週 |
 | 玩家等級 | `data/level/` 中 `config.yaml` `data.level_file` 指定的「玩家 × 等級」區間檔（`data_loader/level_loader.py --per-level`） | 檔名的當地日期間（UTC−4） |
 
 ---
@@ -73,12 +72,9 @@ gaming_experience/
 │   ├── tag_loader.py                 # 週標籤
 │   ├── level_loader.py               # 玩家等級表：每個當地日（UTC−4）× 玩家的第一版／最後一版、等級門檻；--intervals 產生等級區間表
 │   └── bet_minute_loader.py          # 全部遊戲的玩家 × 分鐘付費下注（UTC 日檔；重建等級用）
-├── tmp_tagger/                       # 週標籤表還沒有的標籤，暫時由注單快取補（正式標籤表有了就移除）
-│   ├── card.py                       # 上週是否用卡牌 → data/tags/card_lastweek_…（第 7 節 TAG_card）
-│   └── tests/
 ├── data/                             # 原始快取（刪了要重抓）
 │   ├── bet_records/
-│   ├── tags/                         # 週標籤快取；card_lastweek_…（tmp_tagger 產生）
+│   ├── tags/                         # 週標籤快取
 │   ├── level/                        # SlotLevelPool_level_…（玩家 × 等級：上一級最後時間、本級最後／最早時間）、level_thresholds_…
 │   └── reference/                    # example_gamePotSave.json
 ├── feel_trainer/                      # 程式與設定，不放產出
@@ -231,7 +227,7 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 某天在下列情況視為過期、下次 build 自動重建；run／evaluate 遇到缺或過期的日子會停下、請先 build：
 
 - build 相關設定（`data.pre_hours`、`post_hours`、`level_file`、`labels`、`weighting`、`features`、`modules.version_map`）或 `pipeline/data.py`、`build.py` 的內容改了（含註解）。
-- 用到的注單日檔或標籤週重抓過（列數或最後 ETL 時間不同），或卡牌週檔該週的玩家數、列數不同（重跑 `tmp_tagger`）。
+- 用到的注單日檔或標籤週重抓過（列數或最後 ETL 時間不同）。
 - 建置時注單快取尾端不足（R7 後段不足，該日有 session 因看不完 Y 被截掉），而現在的快取已經補上。快取沒有變長時重建結果相同，不算過期。
 
 ### 5.1 讀取與逐手序列
@@ -364,16 +360,14 @@ build：本 run 的日子中，逐日 dataset 還沒有（或已過期）的，�
 | `lifecycle` | `TAG_lifecycle`：一般、新手、下滑、活躍、回流（流失併入回流） |
 | `value` | `TAG_value_combined`：本週無下注、低、中、高、手數過低、無紀錄（one-hot 只取低／中／高） |
 | `lifecycle_value` | 以上兩欄 |
-| `card` | `TAG_card`：決策週 W 的前一週（W − 1，美東週一～週日）有卡牌局 → 1，否則 0 |
-| `all` | `TAG_lifecycle`、`TAG_value_combined`、`TAG_card`，以及週標籤表其他 6 個類別標籤：`TAG_bet_points`（總下注額）、`TAG_avg_bet_points`（平均下注額）、`TAG_bet_counts`（下注手數）、`TAG_fund_level`（資金水位）、`TAG_buy_feature`（購買特色）、`TAG_bet_intensity`（下注強度） |
+| `all` | `TAG_lifecycle`、`TAG_value_combined`，以及週標籤表其他 6 個類別標籤：`TAG_bet_points`（總下注額）、`TAG_avg_bet_points`（平均下注額）、`TAG_bet_counts`（下注手數）、`TAG_fund_level`（資金水位）、`TAG_buy_feature`（購買特色）、`TAG_bet_intensity`（下注強度） |
 
 - 決策點所在美東週為 W，取該玩家 `week_index` < W 的**最新一筆**（含補零列）。
 - 標籤表的週以 UTC 週一 0 點換週，比美東早 4 小時（冬令 5 小時）：W − 1 週的標籤在美東 W 週開始前就已截止，不會用到 W 週的資料；美東週日最後 4～5 小時的下注算進標籤表的下一週，只在這段時間才開始玩的玩家會是無紀錄。
 - 完全沒有紀錄 → `TAG_lifecycle` = 新手、`TAG_value_combined` 與其他 6 個類別標籤 = 無紀錄。
 - 流失併入回流：dataset 與 build 報告保留原本六類；run、evaluate 讀入時依 `config.yaml` 的 `regroup` 把 `TAG_lifecycle` 與 `SEG_lifecycle` 的流失改成回流，X、傾向分數、分群都只看到五類。改 `regroup` 不用重新 build，要重跑 run。
 - 只讀 `member_account`、`week_index`、`is_zero_fill`、`lifecycle_tag`、`value_combined_tag`，以及 `bet_points_tag`、`avg_bet_points_tag`、`bet_counts_tag`、`fund_level_tag`、`buy_feature_tag`、`bet_intensity_tag`（各對應上表的 `TAG_` 欄位，類別照標籤表，不併類；one-hot 依訓練資料出現的全部類別）。週標籤表其他類別欄位在所有週都是空值，不讀。
-- `TAG_card` 不在週標籤表，暫由 `tmp_tagger/card.py` 從注單快取補：卡牌局 = `game_version` 以 `{game_id}_card` 開頭、`bet_points` = 0 的列，依美東時間歸週；只有 W − 1 週整週在注單快取內的套用週才寫入週檔（manifest 的 `apply_weeks`），build 遇到不在其中的週會停下，不把沒出現的玩家判為 0。
-- 寫入 dataset 的欄位：`TAG_lifecycle`、`TAG_value_combined`、`TAG_card` 與其他 6 個類別標籤（X），以及 `TAG_source`（W-1／更早／無紀錄）、`TAG_week_index`（取到的那筆標籤的週；決策週 W 本身存為索引 `week_index`）、`TAG_is_zero_fill`。
+- 寫入 dataset 的欄位：`TAG_lifecycle`、`TAG_value_combined` 與其他 6 個類別標籤（X），以及 `TAG_source`（W-1／更早／無紀錄）、`TAG_week_index`（取到的那筆標籤的週；決策週 W 本身存為索引 `week_index`）、`TAG_is_zero_fill`。
 - 報告列出：取到 W − 1 週、更早週、無紀錄的人數與流失率。
 
 ---
@@ -619,13 +613,13 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 **權重、標籤、分桶**
 
 - 同一天 100 個決策點、cap 50 → 全部保留，每筆 `w_cap` = 0.5；30 個 → 每筆 1；Y 與特徵不變。
-- 標籤（W = 202635）：有 202634 → 取 202634；最新為 202625 → 取 202625 的值；最新為 202630 補零列「流失」→ 流失；202635 以後的列不得使用；完全無紀錄 → 新手、無紀錄（其他 6 個類別標籤也是無紀錄，有紀錄時取同一筆標籤列的值）。卡牌週檔有該玩家 → `TAG_card` = 1，其他 0；套用週不在 manifest → 停下。
+- 標籤（W = 202635）：有 202634 → 取 202634；最新為 202625 → 取 202625 的值；最新為 202630 補零列「流失」→ 流失；202635 以後的列不得使用；完全無紀錄 → 新手、無紀錄（其他 6 個類別標籤也是無紀錄，有紀錄時取同一筆標籤列的值）。
 - 同一玩家只在同一桶；分桶前後總列數相同。
 
 ### 13.1a `test_store.py`
 
 - 日期依連續區段分組；指紋只隨 build 相關設定改變（期間、`compute`、`tree` 不影響；旗標門檻 `features.derived` 會）；`config.yaml` 的 `features` 只有兩個旗標的門檻。
-- 某天：沒有檔案 → 還沒建；指紋不同 → 設定或程式已改（換 `level_file` 也算）；建置時用到的注單日檔列數、或標籤週的列數／最後 ETL 時間、或卡牌週檔該週的玩家數／列數與現在不同 → 快取已重抓（別週的卡牌變動不影響）；都相同 → 可用。
+- 某天：沒有檔案 → 還沒建；指紋不同 → 設定或程式已改（換 `level_file` 也算）；建置時用到的注單日檔列數、或標籤週的列數／最後 ETL 時間與現在不同 → 快取已重抓；都相同 → 可用。
 - 建置時快取尾端不足而被截尾的日子：快取補上後 → 過期；同一次 build 中尾端看得完的日子、或快取沒有變長時 → 可用。
 - dataset 簽章：同一批日子順序無關；任一天重建就不同。
 - 讀指定日子的 dataset；缺日子 → 報錯。所有引用某 build 的日子都重建後，該 build 紀錄刪除。
@@ -673,5 +667,4 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 - `test_five.py`：9.4 的子規則、挑位置與各補位選項。
 - `test_cli.py`：evaluate 只讀驗證期間的日子；run 讀訓練期間與驗證期間；讀入時套用 `regroup`。
 - `test_level_intervals.py`：等級區間表（`data_loader/level_loader.py`）：錨點 10:00:30 的 totalBet 含該分鐘下注、之後一分鐘的下注跨過門檻 → 下一分鐘起升級；錨點之前倒推；沒有錨點的玩家不出現、查詢回 null 且保持順序；錨點互相矛盾時等級不倒退；每個錨點重設偏移。
-- `tmp_tagger/tests/test_card.py`：卡牌局依美東週歸週、套用到下一週（UTC 週一 03:00 = 美東週日 23:00 屬前一週）；一般版本的免費局、卡牌版本的付費手不算；只有整週在注單快取內的週才算完整（UTC 08-01～10-27 → 套用週 08-10～10-26）。
 - 頁面與交付檔的測試在 `reporter/tests/`（本機）。

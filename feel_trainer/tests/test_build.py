@@ -27,7 +27,6 @@ from feel_trainer.pipeline.build import (
     attach_tags,
     build_spin_table,
     check_level_coverage,
-    load_card_rows,
     decision_table,
     merge_free_spins,
     raw_row_stats,
@@ -519,7 +518,7 @@ def test_latest_tag_per_player_before_decision_week():
     })
     w = date(2026, 8, 24)                                   # ISO 202635 的週一
     ds = pl.DataFrame({"member_account": ["a", "b", "c", "d", "e"], "week_start": [w] * 5})
-    got = {r["member_account"]: r for r in attach_tags(ds, {w: rows}, {w: pl.DataFrame({"member_account": ["a"]})}).iter_rows(named=True)}
+    got = {r["member_account"]: r for r in attach_tags(ds, {w: rows}).iter_rows(named=True)}
     assert (got["a"]["TAG_lifecycle"], got["a"]["TAG_value_combined"], got["a"]["TAG_source"]) == ("活躍", "高", "W-1")
     assert (got["b"]["TAG_lifecycle"], got["b"]["TAG_week_index"], got["b"]["TAG_source"]) == ("活躍", 202625, "更早")
     assert (got["c"]["TAG_lifecycle"], got["c"]["TAG_is_zero_fill"]) == ("流失", 1)
@@ -529,7 +528,6 @@ def test_latest_tag_per_player_before_decision_week():
     # 分群（8.1）：SEG_ = 取到的 TAG_，含無紀錄的預設值；d 不得用 202635、202636 的「高」
     assert {k: (r["SEG_lifecycle"], r["SEG_value"]) for k, r in got.items()} == {
         "a": ("活躍", "高"), "b": ("活躍", "中"), "c": ("流失", "本週無下注"), "d": ("一般", "低"), "e": ("新手", "無紀錄")}
-    assert {k: r["TAG_card"] for k, r in got.items()} == {"a": 1, "b": 0, "c": 0, "d": 0, "e": 0}
     # 其他 6 個類別標籤：同一筆標籤列；無紀錄 → 「無紀錄」
     for col in EXTRA_TAGS:
         assert {k: r[col] for k, r in got.items()} == {"a": "中", "b": "低", "c": "本週無下注", "d": "高", "e": "無紀錄"}
@@ -622,7 +620,7 @@ def test_dataset_column_naming_and_order():
 
 
 # ---------------------------------------------------------------------------
-# 上一手與今日注額（6.5）、等級（6.6）、卡牌標籤（第 7 節）
+# 上一手與今日注額（6.5）、等級（6.6）
 # ---------------------------------------------------------------------------
 def history_raw(specs: list[tuple]) -> pl.DataFrame:
     """specs：(距 T0 分鐘, bet, prize, points, is_buy)；last_points = points − bet ＋ prize。"""
@@ -722,15 +720,3 @@ def test_level_file_must_cover_build_days(tmp_path):
         check_level_coverage(path, [date(2026, 10, 27)])      # 隔天 12:00 前的手要查得到等級
     with pytest.raises(DataCheckError):
         check_level_coverage(path, [date(2026, 8, 31)])
-
-
-def test_card_rows_require_the_week_in_manifest(tmp_path):
-    import json
-    w = date(2026, 8, 24)
-    pl.DataFrame({"apply_week": [w, w + timedelta(weeks=1)], "member_account": ["a", "b"], "card_rows": [3, 1]}) \
-        .write_parquet(tmp_path / "card.parquet")
-    (tmp_path / "card.json").write_text(json.dumps({"apply_weeks": {str(w): {"players": 1, "rows": 3}}}))
-    got = load_card_rows(tmp_path / "card.parquet", [w])
-    assert got[w]["member_account"].to_list() == ["a"]
-    with pytest.raises(DataCheckError):
-        load_card_rows(tmp_path / "card.parquet", [w + timedelta(weeks=1)])   # 該週不完整（不在 manifest）

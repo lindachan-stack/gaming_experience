@@ -63,12 +63,9 @@ tags:                                    # 慢層組合：名稱 → 加進 X �
   lifecycle_value:
     - TAG_lifecycle: 生命週期
     - TAG_value_combined: 價值等級
-  card:
-    - TAG_card: 上週使用卡牌                     # 決策週前一週有卡牌局 → 1（暫由 tmp_tagger 從注單補，不是週標籤表）
-  all:                                   # 全部慢層標籤：上面 3 個＋週標籤表其他有資料的 6 個類別標籤（括號內是標籤表欄位）
+  all:                                   # 全部慢層標籤：生命週期、價值＋週標籤表其他有資料的 6 個類別標籤（括號內是標籤表欄位）
     - TAG_lifecycle: 生命週期
     - TAG_value_combined: 價值等級
-    - TAG_card: 上週使用卡牌
     - TAG_bet_points: 總下注額等級             # bet_points_tag：低／中／高／其他／本週無下注
     - TAG_avg_bet_points: 平均下注額等級       # avg_bet_points_tag：低／中／高／其他／本週無下注
     - TAG_bet_counts: 下注手數等級             # bet_counts_tag：低／中／高／本週無下注
