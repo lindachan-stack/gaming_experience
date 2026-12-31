@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-第 9 節主流程：葉子 × arm 評估（只用驗證期間）→ 每片葉子留存率最高的 arm；只寫資料檔，頁面由本機的 reporter/ 產生。
+第 9 節主流程：葉子 × arm 評估（只用驗證期間）→ 每片葉子留存率最高的 arm；只寫資料檔，頁面由 reporter/ 產生。
 
   檢查      run 的輸出要對得上目前的 dataset 與 model.yaml（stale_reason、unmatched_predictions）
   9.1       傾向分數與結果模型：所有實驗共用、只配適一次（propensity.py）

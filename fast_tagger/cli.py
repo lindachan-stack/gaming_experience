@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-快層分層的決策樹比較（在專案根目錄執行；pages、deliver 要用本機的 reporter/）。
+快層分層的決策樹比較（在專案根目錄執行；pages、deliver 要用 reporter/）。
 設定在 feel_trainer/config/model.yaml 的 fast_splits、experiments_fast；feel_trainer 不讀這兩段，這裡也不改 feel_trainer 的任何檔案。
 
   python -m fast_tagger.cli run        # 算切點（訓練期間）→ 每個實驗長樹、驗證期間預測 → summary.json
   python -m fast_tagger.cli evaluate   # 葉子 × 版本評估、信心、五個體感補位（同 feel_trainer evaluate）→ 更新 summary.json
-  python -m fast_tagger.cli pages      # summary.html ＋ 每個實驗一頁（用本機 reporter/ 的元件）
+  python -m fast_tagger.cli pages      # summary.html ＋ 每個實驗一頁（用 reporter/ 的元件）
   python -m fast_tagger.cli all        # 三步依序
   加 --money php：群名與頁面的金額 ÷100（預設 raw = 原始值 ×100，同 feel_trainer 的樹門檻）
 

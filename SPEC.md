@@ -14,7 +14,7 @@
 - 逐手狀態與 Y 必須在完整逐手序列上算完，之後才能挑決策點、加權；之後只能篩選列或附加欄位，不得平移或重算（5.0）。
 - 不計算模組賠率表，模組 RTP 只用設計值；不使用現有分派規則。
 - 待確認事項與目前狀態記在本機的 `STATUS.md`（不在 repo）；定案前照本文件的現行做法。
-- Python 3.11、polars、scikit-learn、pyyaml、pyarrow；固定隨機種子。`feel_trainer` 只寫資料檔（JSON／parquet），不產生頁面；給人看的頁面與交付檔由本機的 `reporter/` 讀這些資料檔產生（不在 repo）。
+- Python 3.11、polars、scikit-learn、pyyaml、pyarrow；固定隨機種子。`feel_trainer` 只寫資料檔（JSON／parquet），不產生頁面；給人看的頁面與交付檔由 `reporter/` 讀這些資料檔產生。
 
 ### 0.1 定義
 
@@ -101,6 +101,7 @@ gaming_experience/
 │   │   └── evaluate.py               # 主流程：每個實驗一份評估結果
 │   └── tests/
 ├── fast_tagger/                      # 快層分層的決策樹比較（model.yaml 的 fast_splits、experiments_fast；說明在 fast_tagger/README.md）
+├── reporter/                         # 頁面與交付檔（讀 feel_trainer 的資料檔；說明在 reporter/README.md）
 ├── data_modeling/{agent_code}_{currency}_{game_id}/   # 建模樣本：build 從 data/ 算出（可重跑產生）
 │   ├── dataset/                      # 逐日 dataset，所有 run 共用
 │   │   ├── {日期}.parquet            # session_date = 該日的決策點
@@ -114,7 +115,7 @@ gaming_experience/
 │       └── state_debug/              # build 時隨機 5 位玩家的完整逐手狀態
 ├── result/train_…_valid_…/           # 給人看的成果（不分 key；名稱 = {run} 去掉 key）
 │   ├── build/                        # data_quality_report.md、build_report.md（dataset 層級，兩組實驗共用）
-│   ├── fast_slow/                    # 快層＋慢層的實驗頁（本機 reporter/）
+│   ├── fast_slow/                    # 快層＋慢層的實驗頁（reporter/）
 │   ├── fast/                         # 快層分層（fast_tagger/）的頁面
 │   └── deliver/                      # 交付檔：每個實驗一個資料夾（V2實驗{編號}_…），加上共用的 pick_arm.py、tag_data、特徵計算說明
 ├── result/analysis/                  # 臨時分析的圖、表與程式（手動執行，與 run 無關；不封存）
@@ -129,9 +130,9 @@ gaming_experience/
 
 上線版本切在逐日 dataset 封存：dataset 之前依賴資料庫（可能重抓、標籤表會補），之後由程式、設定、環境決定。原始注單不封存，只存 manifest（列數），重抓後列數相符才是同一份資料。
 
-頁面（`result/train_…/fast_slow/summary.html`、每個實驗一頁）與交付檔（`result/train_…/deliver/`；共用的 `pick_arm.py`、tag_data、特徵計算說明也在這裡）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。指令（抓資料、build、run、evaluate、compare）與參數見 `README.md`。
+頁面（`result/train_…/fast_slow/summary.html`、每個實驗一頁）與交付檔（`result/train_…/deliver/`；共用的 `pick_arm.py`、tag_data、特徵計算說明也在這裡）由 `reporter/` 產生，說明在 `reporter/README.md`。指令（抓資料、build、run、evaluate、compare）與參數見 `README.md`。
 
-`model.yaml` 的 `fast_splits`、`experiments_fast`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_trainer` 不讀，由 `fast_tagger/` 執行（頁面與交付要用本機的 `reporter/`），輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/train_…/fast/`，說明在 `fast_tagger/README.md`。
+`model.yaml` 的 `fast_splits`、`experiments_fast`（快層欄位依分位數分層、各層各建一棵樹的實驗）`feel_trainer` 不讀，由 `fast_tagger/` 執行（頁面與交付要用 `reporter/`），輸出在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/train_…/fast/`，說明在 `fast_tagger/README.md`。
 
 - 所有實驗共用同一份逐日 dataset，結果可直接比較。
 - 實驗 = split × tags，清單與順序在 `model.yaml` 的 `experiments_fast_slow`（實驗比較依此排序）：
@@ -475,7 +476,7 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 
 ### 9.5 交付檔
 
-交付檔（規則檔、走樹函式、標籤資料、報告）由本機的 `reporter/` 產生，說明在 `reporter/README.md`。`feel_trainer` 提供的欄位：`tree_rules.json` 內部節點的 `split`（X 欄位、類型、原欄位、類別、完整精度門檻）、`leaf_confidence.json` 的 `simple_nodes` 與 `simple_best`、`five_feelings*.json` 補位的 `rules`。
+交付檔（規則檔、走樹函式、標籤資料、報告）由 `reporter/` 產生，說明在 `reporter/README.md`。`feel_trainer` 提供的欄位：`tree_rules.json` 內部節點的 `split`（X 欄位、類型、原欄位、類別、完整精度門檻）、`leaf_confidence.json` 的 `simple_nodes` 與 `simple_best`、`five_feelings*.json` 補位的 `rules`。
 
 ---
 
@@ -668,4 +669,4 @@ DR 檢查（同一份資料）：結果模型給錯（常數）但傾向分數�
 - `test_five.py`：9.4 的子規則、挑位置與各補位選項。
 - `test_cli.py`：evaluate 只讀驗證期間的日子；run 讀訓練期間與驗證期間；讀入時套用 `regroup`。
 - `test_level_intervals.py`：等級區間表（`data_loader/level_loader.py`）：錨點 10:00:30 的 totalBet 含該分鐘下注、之後一分鐘的下注跨過門檻 → 下一分鐘起升級；錨點之前倒推；沒有錨點的玩家不出現、查詢回 null 且保持順序；錨點互相矛盾時等級不倒退；每個錨點重設偏移。
-- 頁面與交付檔的測試在 `reporter/tests/`（本機）。
+- 頁面與交付檔的測試在 `reporter/tests/`。

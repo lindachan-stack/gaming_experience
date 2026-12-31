@@ -1,6 +1,6 @@
 # 體感模組（feel_trainer）
 
-依 `SPEC.md` 從注單（bet_records）與週標籤建立決策點樣本，訓練「20 手內是否離場」的決策樹，並評估每片葉子在各遊戲版本下的留存。`feel_trainer` 只寫資料檔（JSON／parquet）；給人看的頁面與交付檔由本機的 `reporter/` 產生（不在 repo）。定義、目錄結構與測試規則見 `SPEC.md`，目前狀態與待確認事項在本機的 `STATUS.md`；本文件只列指令與結果位置。
+依 `SPEC.md` 從注單（bet_records）與週標籤建立決策點樣本，訓練「20 手內是否離場」的決策樹，並評估每片葉子在各遊戲版本下的留存。`feel_trainer` 只寫資料檔（JSON／parquet）；給人看的頁面與交付檔由 `reporter/` 產生。定義、目錄結構與測試規則見 `SPEC.md`，目前狀態與待確認事項在本機的 `STATUS.md`；本文件只列指令與結果位置。
 
 - **`{run}`**：結果資料夾 `{agent_code}_{currency}_{game_id}/train_{起}-{迄}_valid_{起}[-{迄}]/`，例如 `TCG_PHP_22071/train_20260928-20261011_valid_20261012-20261018/`。
 
@@ -25,7 +25,7 @@ MODEL_CONFIG=feel_trainer/config/my_model.yaml bash run_experiments.sh   # 換�
 python -m feel_trainer.cli --config feel_trainer/config/config_V2b.yaml build --provisional-arm
 python -m feel_trainer.cli --config feel_trainer/config/config_V2b.yaml run --model-config feel_trainer/config/model_V2b.yaml
 python -m feel_trainer.cli --config feel_trainer/config/config_V2b.yaml evaluate --model-config feel_trainer/config/model_V2b.yaml
-python -m reporter.cli --config feel_trainer/config/config_V2b.yaml pages      # 本機
+python -m reporter.cli --config feel_trainer/config/config_V2b.yaml pages
 ```
 
 ## 補抓資料（只抓缺的日子）
@@ -68,7 +68,7 @@ python data_loader/level_loader.py --start 2026-09-01 --end 2026-10-27 --per-lev
 | `result/train_…/build/` | 資料檢查與 build 報告（dataset 層級，快層與快＋慢層共用） |
 | `release/{agent_code}_{currency}_{game_id}/{封存日}_{run}/` | 上線版本封存（本機）：重現步驟在該資料夾的 `README.md` |
 
-頁面（`result/train_…/fast_slow/summary.html`、每個實驗一頁）與交付檔（`result/train_…/deliver/`：每個實驗一個資料夾，加上共用的 `pick_arm.py`、tag_data、特徵計算說明）由本機的 `reporter/` 產生。`model.yaml` 的 `fast_splits`、`experiments_fast`（快層分層的決策樹比較）由 `fast_tagger/` 執行（`python -m fast_tagger.cli all`；頁面與交付要用本機的 `reporter/`），結果在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/train_…/fast/`。
+頁面（`result/train_…/fast_slow/summary.html`、每個實驗一頁）與交付檔（`result/train_…/deliver/`：每個實驗一個資料夾，加上共用的 `pick_arm.py`、tag_data、特徵計算說明）由 `reporter/` 產生。`model.yaml` 的 `fast_splits`、`experiments_fast`（快層分層的決策樹比較）由 `fast_tagger/` 執行（`python -m fast_tagger.cli all`；頁面與交付要用 `reporter/`），結果在 `output/{agent_code}_{currency}_{game_id}/fast_tags/train_…/`，頁面在 `result/train_…/fast/`。
 
 ## 檢查程式與資料
 

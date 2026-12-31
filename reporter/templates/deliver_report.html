@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>__TITLE__</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+
+/* Layout: control-room explainer. Sticky tab bar, three panels; results = tree explorer (left) + phase notes and rule detail (right). */
+:root{
+  --bg:#f3f5f7; --surface:#ffffff; --ink:#14181d; --ink-2:#4b535d; --ink-3:#7a838e;
+  --line:#dde2e7; --tint:#e9edf1; --sel-bg:#14181d; --sel-fg:#ffffff;
+  --vx:#9aa3ad; --v0:#2a78d6; --v2:#eb6834; --v5:#1baf7a; --v1:#eda100; --v3:#e87ba4;
+  --t-hi:#1c5cab; --t-mid:#3987e5; --t-lo:#86b6ef;
+  --good:#0a8a0a; --warn:#b57800; --warn-bg:#fff4dc; --good-bg:#e5f5e5;
+  --font-body:"Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1114; --surface:#161a1f; --ink:#eef1f4; --ink-2:#b3bbc5; --ink-3:#88919c;
+    --line:#2a3038; --tint:#1e242b; --sel-bg:#eef1f4; --sel-fg:#0e1114;
+    --vx:#6b737c; --v0:#3987e5; --v2:#d95926; --v5:#199e70; --v1:#c98500; --v3:#d55181;
+    --t-hi:#9ec5f4; --t-mid:#5598e7; --t-lo:#1c5cab;
+    --good:#2fbf2f; --warn:#f0b43a; --warn-bg:#3a2e12; --good-bg:#15301a;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1114; --surface:#161a1f; --ink:#eef1f4; --ink-2:#b3bbc5; --ink-3:#88919c;
+  --line:#2a3038; --tint:#1e242b; --sel-bg:#eef1f4; --sel-fg:#0e1114;
+  --vx:#6b737c; --v0:#3987e5; --v2:#d95926; --v5:#199e70; --v1:#c98500; --v3:#d55181;
+  --t-hi:#9ec5f4; --t-mid:#5598e7; --t-lo:#1c5cab;
+  --good:#2fbf2f; --warn:#f0b43a; --warn-bg:#3a2e12; --good-bg:#15301a;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 48px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.wrap{max-width:1120px;margin:0 auto}
+h1,h2,h3{text-wrap:balance;line-height:1.3;margin:0}
+p{margin:0}
+.num{font-variant-numeric:tabular-nums}
+
+header.top{padding-block:32px 18px;display:grid;gap:12px}
+.eyebrow{font-size:12px;letter-spacing:.12em;color:var(--ink-3);font-weight:500}
+header.top h1{font-size:clamp(26px,4vw,36px);font-weight:900;letter-spacing:-.01em}
+header.top .lead{font-size:17px;font-weight:500;max-width:none}
+header.top .how{color:var(--ink-2);max-width:none}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--ink-3);font-size:13px}
+
+nav.tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);
+  display:flex;gap:4px;overflow-x:auto;padding-block:8px;scrollbar-width:none}
+nav.tabs button{flex:0 0 auto;border:0;background:transparent;color:var(--ink-2);font:inherit;font-weight:500;
+  padding:8px 14px;border-radius:999px;cursor:pointer}
+nav.tabs button[aria-selected="true"]{background:var(--sel-bg);color:var(--sel-fg)}
+nav.tabs button:focus-visible,.seg button:focus-visible,.leafrow:focus-visible,.phasecard:focus-visible{outline:2px solid var(--v0);outline-offset:2px}
+
+section.panel{padding-block:28px 8px;display:grid;gap:24px}
+.sec-head{display:grid;gap:6px}
+.sec-head h2{font-size:22px;font-weight:700}
+.sec-head p{color:var(--ink-2);max-width:none}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px}
+.card h3{font-size:16px;font-weight:700}
+.sub{color:var(--ink-3);font-size:13px}
+.hint{font-size:13px;color:var(--ink-3)}
+
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:6px;align-content:start}
+.tile .big{font-size:30px;font-weight:900;letter-spacing:-.02em;line-height:1.1}
+.tile .big small{font-size:15px;font-weight:700;color:var(--ink-2);margin-left:2px}
+.tile p{color:var(--ink-2);font-size:13.5px}
+@media (max-width:860px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:420px){.tiles{grid-template-columns:1fr}}
+
+.checks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:12px}
+@media (max-width:860px){.checks{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:420px){.checks{grid-template-columns:1fr}}
+.check{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:start}
+.check .ok{width:20px;height:20px;border-radius:50%;background:var(--good-bg);color:var(--good);display:grid;place-items:center;font-size:12px;font-weight:900;margin-top:2px}
+.check b{display:block}
+.check span{color:var(--ink-2);font-size:13.5px}
+
+.two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px}
+@media (max-width:900px){.two{grid-template-columns:1fr}}
+
+.seg{display:inline-flex;flex-wrap:wrap;gap:4px;background:var(--tint);border-radius:999px;padding:3px}
+.seg button{border:0;background:transparent;color:var(--ink-2);font:inherit;font-size:13px;font-weight:500;padding:5px 12px;border-radius:999px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.ctrl-row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12.5px;
+  box-shadow:0 4px 16px rgba(0,0,0,.08);min-width:150px;z-index:3;line-height:1.5}
+.tip .r{display:flex;justify-content:space-between;gap:12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--ink-2)}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+
+.bars{display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:10px;align-items:center;font-size:13.5px}
+.bar .lab{color:var(--ink-2);text-align:right}
+.bar.hl .lab{color:var(--ink);font-weight:700}
+.bar .trk{display:flex;align-items:center;gap:8px;min-width:0}
+.bar .fill{height:16px;border-radius:0 4px 4px 0;background:var(--ink-3);opacity:.45;min-width:3px}
+.bar.hl .fill{background:var(--v0);opacity:1}
+.bar .val{font-variant-numeric:tabular-nums;color:var(--ink);font-size:13px}
+@media (max-width:520px){.bar{grid-template-columns:1fr}.bar .lab{text-align:left}}
+
+.calc-out{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.calc-out div{border-top:2px solid var(--ink);padding-top:8px}
+.calc-out .v{font-size:24px;font-weight:900;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.calc-out .l{font-size:12.5px;color:var(--ink-3)}
+@media (max-width:700px){.calc-out{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ol.assume{margin:0;padding-left:1.3em;color:var(--ink-2);display:grid;gap:4px;font-size:14px}
+
+.tbl-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-size:12.5px;color:var(--ink-3);font-weight:500;letter-spacing:.04em;white-space:nowrap}
+.mixtbl th,.mixtbl td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding:8px 10px}
+.mixtbl th:first-child,.mixtbl td:first-child{text-align:left}
+.mixtbl tr.sec td{text-align:left;font-weight:700;color:var(--ink-2);background:var(--tint);font-size:13px;padding-block:6px}
+.mixtbl tr.total td{font-weight:700;border-top:1px solid var(--ink-3)}
+.mixtbl thead th small{display:block;font-size:11px;color:var(--ink-3);letter-spacing:0}
+.mixtbl td.tot,.mixtbl th.tot{font-weight:700;border-right:1px solid var(--line)}
+.mixtbl td.gsep,.mixtbl th.gsep{border-left:1px solid var(--line)}
+.mixtbl tr.size td{color:var(--ink-3);border-bottom:0}
+.code-tag{display:inline-block;font-family:var(--font-mono);font-size:12px;border:1px solid var(--line);border-radius:5px;padding:0 6px;color:var(--ink-2);background:var(--tint)}
+
+.vgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+@media (max-width:860px){.vgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:480px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.vcard{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:4px;align-content:start}
+.vcard .nm{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;flex-wrap:wrap}
+.vcard .pc{font-size:28px;font-weight:900;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sw{width:12px;height:12px;border-radius:3px;flex:0 0 auto;display:inline-block}
+.sw.vx{background:var(--vx)}.sw.v0{background:var(--v0)}.sw.v2{background:var(--v2)}.sw.v5{background:var(--v5)}.sw.v1{background:var(--v1)}.sw.v3{background:var(--v3)}
+
+.groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:760px){.groups{grid-template-columns:1fr}}
+.gcard{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:8px}
+.gcard .row{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;color:var(--ink-2)}
+.gcard .row b{color:var(--ink);font-variant-numeric:tabular-nums}
+.gcard h3{font-size:17px}
+.sharebar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--tint);gap:2px}
+.sharebar span{display:block;height:100%}
+
+.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:760px){.phases{grid-template-columns:1fr}}
+.phasecard{text-align:left;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer;display:grid;gap:4px}
+.phasecard .ph{font-size:12px;letter-spacing:.08em;color:var(--ink-3);font-weight:700}
+.phasecard .pt{font-weight:700;font-size:15.5px}
+.phasecard .pm{font-size:13px;color:var(--ink-2)}
+.phasecard[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.vdots{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
+.vdots span{font-size:11.5px;display:inline-flex;align-items:center;gap:4px;color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:0 7px}
+.vdots .sw{width:8px;height:8px;border-radius:2px}
+
+.explorer{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:960px){.explorer{grid-template-columns:1fr}}
+.side{position:sticky;top:calc(env(safe-area-inset-top,0px) + 64px);display:grid;gap:12px}
+@media (max-width:960px){.side{position:static}}
+
+.tree{display:grid;gap:22px}
+.tree h3{font-size:15px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.tree h3 .sub{font-weight:400}
+ul.t{list-style:none;margin:0;padding:0 0 0 14px;border-left:1px solid var(--line)}
+ul.t.root{border-left:0;padding-left:0;margin-top:8px}
+ul.t li{position:relative;padding-left:12px}
+ul.t:not(.root) > li::before{content:"";position:absolute;left:-14px;top:17px;width:20px;border-top:1px solid var(--line)}
+.cond{font-size:14px;color:var(--ink);padding-block:6px;display:block}
+.node > .cond{color:var(--ink-2)}
+.leafrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;align-items:center;padding:6px 8px;margin-left:-8px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.leafrow:hover{background:var(--tint)}
+.leafrow[aria-selected="true"]{border-color:var(--ink);background:var(--surface)}
+.leafrow .cond{padding:0}
+.leafrow .new{font-size:11px;font-weight:700;color:var(--sel-fg);background:var(--sel-bg);border-radius:4px;padding:0 5px;margin-left:6px;vertical-align:1px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;border-radius:999px;padding:1px 10px 1px 8px;border:1.5px solid var(--line);background:var(--surface);white-space:nowrap}
+.chip.bu{border-style:dashed}
+.chip .sw{width:10px;height:10px;border-radius:50%}
+.pct{font-variant-numeric:tabular-nums;font-size:13.5px;min-width:3.6em;text-align:right}
+.pill{font-size:12px;font-weight:700;border-radius:999px;padding:1px 9px;white-space:nowrap;border:1px solid var(--line);color:var(--ink-2)}
+.pill.c-high{background:var(--good-bg);border-color:transparent;color:var(--good)}
+.pill.c-low{background:var(--warn-bg);border-color:transparent;color:var(--warn)}
+.pill.c-bu{border-style:dashed}
+.leafrow.dim{opacity:.3}
+.leafrow.dim .chip .sw{filter:grayscale(1)}
+@media (max-width:560px){
+  .leafrow{grid-template-columns:auto auto 1fr}
+  .leafrow .cond{grid-column:1 / -1}
+}
+
+.kicker{font-size:12px;letter-spacing:.08em;color:var(--ink-3);font-weight:700}
+.note-card h3{font-size:16px;margin:2px 0 6px}
+.note-card ul{margin:8px 0 0;padding-left:1.1em;display:grid;gap:6px;color:var(--ink-2);font-size:14px}
+.detail .path{display:flex;flex-wrap:wrap;gap:4px;font-size:12.5px;color:var(--ink-2)}
+.detail .path span{background:var(--tint);border-radius:5px;padding:1px 7px}
+.detail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:12px 0 0;font-size:14px}
+.detail dt{color:var(--ink-3)}
+.detail dd{margin:0}
+.mixbar{display:flex;height:10px;border-radius:5px;overflow:hidden;gap:2px;margin-top:4px}
+.mixbar span{display:block;height:100%}
+.mixleg{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;color:var(--ink-2);margin-top:4px}
+.mixleg .sw{width:8px;height:8px;margin-right:4px;border-radius:2px}
+
+.openimg{margin-left:auto;font:inherit;font-size:12.5px;font-weight:500;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 12px;cursor:pointer}
+.openimg:hover{border-color:var(--ink)}
+.openimg:focus-visible,.mclose:focus-visible{outline:2px solid var(--v0);outline-offset:2px}
+.modal{position:fixed;inset:0;z-index:20;background:rgba(10,12,15,.55);display:grid;place-items:center;
+  padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.modal-box{background:var(--surface);border-radius:12px;width:min(1240px,100%);max-height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden;border:1px solid var(--line)}
+.modal-head{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line)}
+.modal-head h3{font-size:17px}
+.mclose{font:inherit;font-weight:500;border:0;border-radius:999px;padding:6px 14px;background:var(--sel-bg);color:var(--sel-fg);cursor:pointer;flex:0 0 auto}
+.modal-body{overflow:auto;padding:16px 20px}
+.modal-body svg{display:block;max-width:none}
+footer{margin-top:36px;padding-top:16px;border-top:1px solid var(--line);color:var(--ink-3);font-size:12.5px;display:grid;gap:4px}
+@media (prefers-reduced-motion:no-preference){.leafrow,.phasecard{transition:opacity .2s,background-color .15s,border-color .15s}}
+.pnotes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:860px){.pnotes{grid-template-columns:1fr}}
+.pnote{text-align:left;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;cursor:pointer;display:grid;gap:6px;align-content:start}
+.pnote[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.pnote h3{font-size:15.5px}
+.pnote ul{margin:4px 0 0;padding-left:1.1em;display:grid;gap:5px;color:var(--ink-2);font-size:14px}
+.pnote:focus-visible{outline:2px solid var(--v0);outline-offset:2px}
+.ba b{color:var(--ink)}
+.ba .arr{color:var(--ink-3);margin:0 4px}
+.ba.up b{color:var(--good)}
+.ba.down b{color:var(--warn)}
+.lim{margin:0;padding-left:1.2em;display:grid;gap:6px;color:var(--ink-2);font-size:14px}
+.figwrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px;-webkit-overflow-scrolling:touch}
+.figwrap svg{display:block;width:100%;height:auto;min-width:720px}
+
+.figwrap.txt{overflow-x:visible}
+section.panel > *,.tree > div,.card > *{min-width:0}
+.feat{color:var(--ink-3);font-size:12.5px;margin-left:4px}
+.ci{color:var(--ink-3);font-size:12px;margin-left:4px}
+.mixtbl td .ci{display:block;margin-left:0}
+.pos{color:var(--good)}
+  /* full:start */
+.mixtbl tr.weak td:first-child::after{content:"保守估計接近 0";margin-left:6px;font-size:11px;font-weight:700;color:var(--warn);background:var(--warn-bg);border-radius:4px;padding:0 5px}
+  /* full:end */
+.vlist{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+@media (max-width:860px){.vlist{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.flow{list-style:none;margin:4px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;counter-reset:f}
+@media (max-width:860px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:480px){.flow{grid-template-columns:1fr}}
+.flow li{counter-increment:f;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13.5px;color:var(--ink-2)}
+.flow li b{display:block;color:var(--ink);font-size:14.5px;margin-bottom:2px}
+.flow li b::before{content:counter(f) ". "}
+/* simple:start */
+/* 簡易報告的流程與重點方塊各少一格（3 格）：依格數自動排滿頁寬，窄螢幕再換行 */
+#flow,#tiles{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+/* simple:end */
+.keys{margin:0;padding-left:1.3em;display:grid;gap:10px;font-size:15px}
+.keys b{color:var(--ink)}
+.keys li{color:var(--ink-2)}
+.callout{border-left:3px solid var(--warn);background:var(--warn-bg);border-radius:8px;padding:12px 14px;font-size:14px;color:var(--ink)}
+.callout b{color:var(--warn)}
+.diff{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:760px){.diff{grid-template-columns:1fr}}
+.diff div{border-top:2px solid var(--ink);padding-top:8px;font-size:14px;color:var(--ink-2)}
+.diff b{display:block;color:var(--ink);font-size:15px;margin-bottom:2px}
+.pill.c-over{background:var(--warn-bg);border-color:transparent;color:var(--warn)}
+.mixtbl tr.neg td{color:var(--warn)}
+.figwrap.txt.qtree{overflow-x:auto}
+.qtree ul.t{padding-left:10px}
+.qtree ul.t li{display:flex;gap:6px;align-items:flex-start;padding-left:6px}
+.qtree .leafrow{min-width:260px}
+.qtree ul.t li > .yn{margin-top:7px;flex:0 0 auto}
+.qtree ul.t li > div{flex:1;min-width:0}
+.qtree .q{font-weight:500;color:var(--ink)}
+.yn{display:inline-block;font-size:11.5px;font-weight:700;border-radius:4px;padding:0 6px}
+.yn.yes{background:var(--good-bg);color:var(--good)}
+.yn.no{background:var(--tint);color:var(--ink-2)}
+.figwrap img.treeimg{display:block;width:100%;height:auto;min-width:720px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow" id="eyebrow"></div>
+    <h1 id="title"></h1>
+    <p class="lead" id="lead"></p>
+    <ol class="flow" id="flow"></ol>
+    <div class="meta" id="meta"><span class="num" id="metaN"></span></div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="章節">
+    <button role="tab" id="tab-key" aria-controls="key" aria-selected="true">重點</button>
+    <button role="tab" id="tab-rules" aria-controls="rules" aria-selected="false">決策規則</button>
+    <button role="tab" id="tab-fill" aria-controls="fill" aria-selected="false">五個體感補位</button>
+  <!-- full:start -->
+    <button role="tab" id="tab-impact" aria-controls="impact" aria-selected="false">預期效果</button>
+  <!-- full:end -->
+    <button role="tab" id="tab-mix" aria-controls="mix" aria-selected="false">版本變化</button>
+    <button role="tab" id="tab-notes" aria-controls="notes" aria-selected="false">說明</button>
+  </nav>
+
+  <!-- 重點 -->
+  <section class="panel" id="key" role="tabpanel" aria-labelledby="tab-key">
+    <div class="tiles" id="tiles"></div>
+    <div class="card" style="display:grid;gap:12px">
+      <h3>四個重點</h3>
+      <ol class="keys" id="keys"></ol>
+      <div class="callout" id="callout"></div>
+    </div>
+    <div class="two">
+      <div class="card" style="display:grid;gap:12px">
+        <div class="ctrl-row">
+          <div><h3>餘額越不夠下注，越留不住人</h3><p class="sub">驗證期實際留存率，依「餘額還夠下幾注」分組</p></div>
+          <div class="seg" role="group" aria-label="玩家分群" id="tierSeg"></div>
+        </div>
+        <div class="chart" id="retChart"></div>
+        <div class="legend" id="retLegend"></div>
+      </div>
+      <div class="card" style="display:grid;gap:12px;align-content:start">
+        <div><h3>決策樹最常看的是什麼</h3><p class="sub">各特徵佔決策樹判斷依據的比例（訓練資料）</p></div>
+        <div class="bars" id="impBars"></div>
+        <p class="hint">藍色＝餘額相關。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 決策規則 -->
+  <section class="panel" id="rules" role="tabpanel" aria-labelledby="tab-rules" hidden>
+    <div class="sec-head"><h2>決策規則</h2><p id="ruleIntro"></p></div>
+    <div class="card" style="display:grid;gap:14px">
+      <div class="ctrl-row">
+        <div><h3>決策樹</h3><p class="sub" id="treeSub"></p></div>
+      </div>
+      <div class="tree" id="tree"></div>
+      <p class="hint">信心：高＝明顯勝過第二名；中＝勝出但在誤差內；低＝比較不夠公平，需實測確認；補位＝為了讓五個體感都有規則而加的位置（虛線框）。</p>
+    </div>
+  </section>
+
+  <!-- 五個體感補位 -->
+  <section class="panel" id="fill" role="tabpanel" aria-labelledby="tab-fill" hidden>
+    <div class="sec-head"><h2>五個體感補位：補位族群的留存差異</h2><p>為了讓每棵樹都能實測五個體感，在部分分支裡切出一小塊（補位族群），改發「這棵樹沒被建議到的體感」。補位不是在挑比較好的版本；補位族群的留存可能比原建議高，也可能比較低。</p></div>
+    <div class="tiles" id="fillTiles"></div>
+  <!-- full:start -->
+    <div class="card" style="display:grid;gap:12px">
+      <div><h3>補不補位，差多少</h3><p class="sub">全部規則上線的預估；點估計</p></div>
+      <div class="tbl-wrap"><table class="mixtbl" id="scenTbl"></table></div>
+    </div>
+  <!-- full:end -->
+    <div class="card" style="display:grid;gap:12px">
+      <div><h3>每一條補位的留存差異</h3><p class="sub"><b>補位族群</b>＝這條補位涵蓋的決策點。長條＝<b>補位族群的留存差</b>＝發補位體感的留存 − 發原建議的留存（百分點；正＝補位較高、負＝補位較低），橫線為 95% 區間。右欄＝<b>整體留存變化</b>：換算到全部玩家後，整體留存因這條補位改變幾個百分點（正負方向相同）。依整體留存變化排序</p></div>
+      <div class="chart" id="fillChart" style="max-width:860px"></div>
+      <div class="tbl-wrap"><table class="mixtbl" id="fillTbl"></table></div>
+      <p class="hint" id="fillHint"></p>
+    </div>
+  <!-- full:start -->
+    <div class="card" style="display:grid;gap:12px">
+      <div><h3>各棵樹：建議規則與補位對該群留存的影響</h3><p class="sub">該群留存＝只看這一群玩家（這棵樹）的留存，單位百分點；「全部玩家」列＝整體留存</p></div>
+      <div class="tbl-wrap"><table class="mixtbl" id="fillTree"></table></div>
+    </div>
+  <!-- full:end -->
+  </section>
+
+  <!-- full:start -->
+  <!-- 預期效果 -->
+  <section class="panel" id="impact" role="tabpanel" aria-labelledby="tab-impact" hidden>
+    <div class="sec-head"><h2>照規則發版本，留存與局數會多多少</h2><p>用驗證期（<span id="validTxt"></span>）資料回推；現況＝玩家實際拿到的版本。區間為 95% 信賴區間。</p></div>
+    <div class="card" style="display:grid;gap:12px">
+      <div><h3>全部規則上線</h3><p class="sub">建議規則＋補位規則；區間為 95% 信賴區間</p></div>
+      <div class="tbl-wrap"><table class="mixtbl" id="phaseTbl"></table></div>
+      <div class="callout" id="impCallout"></div>
+    </div>
+    <div class="card" style="display:grid;gap:12px">
+      <div class="ctrl-row">
+        <div><h3 id="lifeHead"></h3><p class="sub">各群自己的局數提升率（只看該群玩家），橫線為 95% 區間；「全部玩家」＝各群依局數比例加權</p></div>
+      </div>
+      <div class="chart" id="impChart" style="max-width:720px"></div>
+      <div class="tbl-wrap"><table class="mixtbl" id="lifeTbl"></table></div>
+    </div>
+    <div class="card" style="display:grid;gap:10px">
+      <h3>怎麼評估預期效果</h3>
+      <p style="color:var(--ink-2);font-size:14px">不是用決策樹的預測值。決策樹只負責把玩家狀態分組（每個分支＝一條規則）；效果是用驗證週玩家<b style="color:var(--ink)">實際拿到哪個版本、之後有沒有留下來</b>算出來的。</p>
+      <ol class="assume">
+        <li><b>分組：</b>驗證週每個決策點照決策樹的規則分到某一個分支。</li>
+        <li><b>比較：</b>同一分支裡，現行系統本來就會發出不同版本；比較拿到各版本的玩家接下來 20 局的留存。為了公平，先校正玩家狀態的差異（例如餘額、今天輸贏），只比較各版本都有機會被發到的時間點（約 <span id="ovl"></span>%）。</li>
+        <li><b>換成建議版本：</b>每個分支的留存，從「現況」換成「建議版本的校正後留存」；其餘時間點維持現況；再依決策點數加總成整體留存。補位規則用同樣方法估。</li>
+        <li><b>換算局數：</b>每 20 局一個決策點，離場率下降多少，玩家平均就能多玩多少局：局數提升率 ≈ 現況離場率 ÷ 照規則離場率 − 1；每週約多出局數＝驗證週局數 × 局數提升率。<b>全部玩家</b>的局數提升率＝各群局數提升率依各群驗證週局數的比例加權（局數多的群權重大），全部玩家每週多出的局數＝各群相加。</li>
+        <li><b>可信度：</b>95% 區間以玩家為單位重抽 2,000 次；保守估計是一半玩家挑版本、另一半評估，扣掉「用同一份資料挑最好又自己評分」的樂觀偏誤。</li>
+      </ol>
+      <p class="hint">百分點：兩個百分比直接相減。例如留存 90.00% → 90.20%，是提升 0.20 個百分點（不是提升 0.20%）。</p>
+    </div>
+  </section>
+  <!-- full:end -->
+
+  <!-- 版本變化 -->
+  <section class="panel" id="mix" role="tabpanel" aria-labelledby="tab-mix" hidden>
+    <div class="sec-head"><h2>上線後各體感的觸發率</h2><p>每 20 局算一次；照規則＝規則範圍內改發規則的版本，其餘不變。每一欄合計 100%。</p></div>
+    <div class="card" style="display:grid;gap:12px">
+      <h3>全部玩家</h3>
+      <div class="tbl-wrap"><table class="mixtbl" id="mixTbl"></table></div>
+    </div>
+    <div class="card" style="display:grid;gap:12px">
+      <div class="ctrl-row">
+        <div><h3 id="mixHead"></h3><p class="sub">改動前 → 照規則</p></div>
+      </div>
+      <div class="tbl-wrap"><table class="mixtbl" id="mixLife"></table></div>
+    </div>
+  </section>
+
+  <!-- 說明 -->
+  <section class="panel" id="notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
+    <div class="two">
+      <div class="card" style="display:grid;gap:12px;align-content:start">
+        <div><h3>體感版本（推測）</h3><p class="sub">版本名稱與系統代號的對應是推測，系統尚未正式填寫版本對應表</p></div>
+        <div class="vlist" id="vgrid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></div>
+      </div>
+      <div class="card" style="display:grid;gap:10px;align-content:start">
+        <h3 id="groupHead"></h3>
+        <p class="hint" id="groupNote"></p>
+        <div class="tbl-wrap"><table id="groupTbl"></table></div>
+      </div>
+    </div>
+    <div class="card" style="display:grid;gap:10px">
+      <h3>限制</h3>
+      <ol class="lim" id="lim"></ol>
+    </div>
+  </section>
+
+  <footer>
+    <span id="source"></span>
+    <span>體感版本名稱為推測；所有效果以 A/B 測試結果為準。</span>
+  </footer>
+</div>
+
+<script>
+(function(){
+  const D = __DATA__;
+  const VERS = {}; D.versions.forEach(v => { VERS[v.code] = {name: v.name, cls: v.cls}; });
+  VERS['null'] = {name: '維持現行分派', cls: 'vx'};
+  const VORDER = D.versions.map(v => v.code);
+  const sw = c => `<span class="sw ${VERS[c].cls}"></span>`;
+  const vname = c => VERS[c].name;
+  const L = D.leaves, LV = Object.values(L);
+  const gTitle = g => D.meta.group_titles[g] || g;
+  const TREES = D.trees.map(t => ({g:t.g, title:gTitle(t.g), kids:t.kids}));
+
+  // 「其他」寫出完整定義：不符合同層的補位條件；葉子再列出上層已排除的條件
+  function defineOther(kids, prevNeg){
+    const sib = kids.filter(k => k.c !== '其他').map(k => k.c);
+    kids.forEach(k => {
+      if (k.c === '其他'){
+        const neg = [...prevNeg, ...sib];
+        k.c = '不符合' + (k.leaf ? neg : sib).map(x => `「${x}」`).join('，也不符合');
+        if (k.kids) defineOther(k.kids, neg);
+      } else if (k.kids) defineOther(k.kids, []);
+    });
+  }
+  TREES.forEach(t => defineOther(t.kids, []));          // 每棵樹各自展開「其他」，不跨樹
+  const GROUPS = D.groups;
+  const fmtN = n => n.toLocaleString('zh-TW');
+  const pc = (x, k) => (x * 100).toFixed(k == null ? 2 : k) + '%';
+  const sg = (x, k) => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(k == null ? 2 : k);
+  const wan = n => (n >= 0 ? '+' : '−') + (Math.abs(n) / 1e4 >= 10 ? Math.round(Math.abs(n) / 1e4) : (Math.abs(n) / 1e4).toFixed(1)) + ' 萬局';
+  const ciTxt = (c, k, unit) => `<span class="ci">[${sg(c[0], k)}, ${sg(c[1], k)}]${unit || ''}</span>`;
+  /* full:start */
+  const A = D.est['all'];
+  /* full:end */
+  /* simple:start */
+  const A = {dp_share: D.coverage};   // 簡易版只帶「規則涵蓋的決策點」比例
+  /* simple:end */
+  const fills = LV.filter(l => l.conf === '補位'), over = fills.filter(l => l.over);
+  const fillCost = fills.reduce((s, l) => s + l.impact, 0) / 100;   // 整體尺度、比例
+  const costTxt = c => `合計使整體留存變化 ${sg(c, 3)} 個百分點（各條補位有高有低，相加後的結果）`;
+  const unOver = D.unplaced.filter(u => !u.removed), unRem = D.unplaced.filter(u => u.removed);
+  const unplacedTxt = [...unOver.map(u => `${u.tree}樹缺${vname(u.v)}（${u.reason}）`),
+    ...unRem.map(u => `${u.tree}樹不補${vname(u.v)}（補了會讓${u.tree}玩家局數下降）`)].join('；');
+  /* full:start */
+  document.getElementById('ovl').textContent = D.overlap;
+  /* full:end */
+  document.getElementById('metaN').textContent = `驗證期 ${fmtN(D.dp)} 個決策點 · ${fmtN(D.players)} 位玩家`;
+  const MT = D.meta, esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const escA = s => esc(s).replace(/>/g, '&gt;').replace(/"/g, '&quot;');   // 屬性用：樹名可能含 >（例如「注額>300」）
+  document.getElementById('eyebrow').textContent = MT.eyebrow;
+  document.getElementById('title').textContent = MT.title;
+  document.getElementById('lead').textContent = MT.lead;
+  document.getElementById('flow').innerHTML = MT.flow.map(([b, x]) => `<li><b>${esc(b)}</b>${esc(x)}</li>`).join('');
+  document.getElementById('metaN').insertAdjacentHTML('beforebegin', MT.periods.map(p => `<span>${esc(p)}</span>`).join(''));
+  /* full:start */
+  document.getElementById('validTxt').textContent = MT.valid_txt;
+  /* full:end */
+  document.getElementById('source').textContent = MT.source;
+  /* full:start */
+  document.getElementById('lifeHead').textContent = `分${MT.group_word}：局數提升率`;
+  /* full:end */
+  document.getElementById('mixHead').textContent = `分${MT.group_word}`;
+  document.getElementById('groupHead').textContent = `${MT.group_word}分群`;
+  document.getElementById('groupNote').textContent = MT.group_note;
+  document.getElementById('groupTbl').innerHTML = `<thead><tr>${MT.group_head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>`
+    + `<tbody>${MT.group_rows.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+
+  // ---------- tabs ----------
+  /* full:start */
+  const TABS = ['key','rules','fill','impact','mix','notes'];
+  /* full:end */
+  /* simple:start */
+  const TABS = ['key','rules','fill','mix','notes'];
+  /* simple:end */
+  function showTab(id, push){
+    if (!TABS.includes(id)) id = 'key';
+    TABS.forEach(t => { document.getElementById(t).hidden = (t !== id); document.getElementById('tab-' + t).setAttribute('aria-selected', String(t === id)); });
+    if (push) { try { history.replaceState(null, '', '#' + id); } catch(e){} }
+  }
+  TABS.forEach(t => document.getElementById('tab-' + t).addEventListener('click', () => { showTab(t, true); window.scrollTo({top: document.querySelector('nav.tabs').offsetTop - 4, behavior:'smooth'}); }));
+  showTab((location.hash || '').slice(1), false);
+  function segBind(id, attr, cb){
+    const el = document.getElementById(id);
+    el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; el.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); cb(b.dataset[attr]); });
+  }
+  function setSeg(id, attr, val){ document.querySelectorAll('#' + id + ' button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset[attr] === String(val)))); }
+
+  // ---------- 重點 ----------
+  const nRules = LV.length, nRec = nRules - fills.length;
+  const hi = LV.filter(l => l.conf === '高'), hiV = [...new Set(hi.map(l => l.v))];
+  const vc = {}; LV.forEach(l => { vc[l.v] = (vc[l.v] || 0) + 1; });
+  const topV = Object.keys(vc).sort((x, y) => vc[y] - vc[x])[0], nTop = vc[topV];
+  const lo = LV.filter(l => l.conf === '低'), loShare = lo.reduce((s, l) => s + l.n, 0) / D.dp;
+  const balShare = D.imp.filter(r => r[2]).reduce((s,r) => s + r[1], 0);
+  /* full:start */
+  document.getElementById('tiles').innerHTML =
+    `<div class="tile"><div class="big num">${Math.round(D.imp[0][1])}<small>%</small></div><p>決策樹判斷依據來自「${D.imp[0][0]}」${MT.root_same ? '，' + MT.root_same : ''}</p></div>
+     <div class="tile"><div class="big num">${Math.round(D.mix.hotspot[0])}% → ${Math.round(D.mix.hotspot[1])}%</div><p>餘額只夠下 13 注以內的時刻，佔 ${Math.round(D.mix.hotspot[0])}% 決策，卻佔 ${Math.round(D.mix.hotspot[1])}% 的流失</p></div>
+     <div class="tile"><div class="big num">${sg(A.nofill_spin, 1)}% → ${sg(A.spin_up, 1)}%</div><p>局數提升率：只上建議規則 vs 再加上補位（全部規則上線的預估）</p></div>
+     <div class="tile"><div class="big num">${sg(fillCost, 3)}<small> 個百分點</small></div><p>${fills.length} 條補位合計的整體留存變化（全部規則上線：整體留存 ${pc(A.cur)} → ${pc(A.pi)}）</p></div>`;
+  document.getElementById('keys').innerHTML = [
+    `<b>規則很單純：</b>${MT.rule_simple}；每條規則 ${Math.min(...LV.map(l => l.path.length))}–${Math.max(...LV.map(l => l.path.length))} 個條件，都是下注前就知道的資訊。`,
+    `<b>以${vname(topV)}為主：</b>${nRules} 條規則中 ${nTop} 條給${vname(topV)}；信心高的 ${hi.length} 條${hiV.length === 1 ? '全部是' + vname(hiV[0]) : ''}。`,
+    `<b>信心低的規則要實測：</b>信心低 ${lo.length} 條，涵蓋 ${pc(loShare, 0)} 決策點；這些分支各版本差距在誤差內或比較不夠公平，要靠 A/B 確認。`,
+    `<b>補位與每群都上升：</b>為了讓每棵樹盡量有五個體感，共補 ${fills.length} 條（補位族群的留存最多比原建議低 ${D.max_loss} 個百分點，且不讓任何一群局數下降）；${costTxt(fillCost)}，局數提升從 ${sg(A.nofill_spin, 1)}% 變成 ${sg(A.spin_up, 1)}%。${unplacedTxt ? unplacedTxt + '。' : ''}${GROUPS.length && GROUPS.every(g => D.est[g].spin_up > 0) ? GROUPS.length + ' 群玩家的局數都上升（' + GROUPS.map(g => g + ' ' + sg(D.est[g].spin_up, 1) + '%').join('、') + '）。' : ''}`
+  ].map(x => `<li>${x}</li>`).join('');
+  /* full:end */
+  /* simple:start */
+  document.getElementById('tiles').innerHTML =
+    `<div class="tile"><div class="big num">${Math.round(D.imp[0][1])}<small>%</small></div><p>決策樹判斷依據來自「${D.imp[0][0]}」${MT.root_same ? '，' + MT.root_same : ''}</p></div>
+     <div class="tile"><div class="big num">${Math.round(D.mix.hotspot[0])}% → ${Math.round(D.mix.hotspot[1])}%</div><p>餘額只夠下 13 注以內的時刻，佔 ${Math.round(D.mix.hotspot[0])}% 決策，卻佔 ${Math.round(D.mix.hotspot[1])}% 的流失</p></div>
+     <div class="tile"><div class="big num">${fills.length}<small> 條</small></div><p>補位規則：為了讓每棵樹盡量有五個體感而加的位置</p></div>`;
+  document.getElementById('keys').innerHTML = [
+    `<b>規則很單純：</b>${MT.rule_simple}；每條規則 ${Math.min(...LV.map(l => l.path.length))}–${Math.max(...LV.map(l => l.path.length))} 個條件，都是下注前就知道的資訊。`,
+    `<b>以${vname(topV)}為主：</b>${nRules} 條規則中 ${nTop} 條給${vname(topV)}；信心高的 ${hi.length} 條${hiV.length === 1 ? '全部是' + vname(hiV[0]) : ''}。`,
+    `<b>信心低的規則要實測：</b>信心低 ${lo.length} 條，涵蓋 ${pc(loShare, 0)} 決策點；這些分支各版本差距在誤差內或比較不夠公平，要靠 A/B 確認。`,
+    `<b>補位：</b>為了讓每棵樹盡量有五個體感，共補 ${fills.length} 條（補位族群的留存最多比原建議低 ${D.max_loss} 個百分點，且不讓任何一群局數下降）；各條補位的留存差異見「五個體感補位」頁。${unplacedTxt ? unplacedTxt + '。' : ''}`
+  ].map(x => `<li>${x}</li>`).join('');
+  /* simple:end */
+  const worst = [...fills].sort((a, b) => a.impact - b.impact).slice(0, 3);
+  const worstSum = worst.reduce((s, l) => s + l.impact, 0), gainN = fills.filter(l => l.impact > 0).length;
+  const topPos = [...fills].filter(l => l.impact > 0).sort((a, b) => b.impact - a.impact).slice(0, 3);
+  const fmtF = ls => ls.map(l => `${l.g}的${vname(l.v)}（${sg(l.impact / 100, 3)}）`).join('、');
+  const negW = worst.filter(l => l.impact < 0);
+  document.getElementById('callout').hidden = !fills.length;
+  document.getElementById('callout').innerHTML = `<b>注意：</b>對整體留存影響最大的補位，`
+    + [negW.length ? `負向是 ${fmtF(negW)}` : '', topPos.length ? `正向是 ${fmtF(topPos)}` : ''].filter(Boolean).join('，') + `；全部補位合計 ${sg(fillCost, 3)} 個百分點。`
+    + `補位的用意是讓五個體感都有規則可以實測，補位族群的留存差異多半樣本小、區間寬，建議以小流量 A/B 確認；詳見「五個體感補位」頁。`;
+
+  // retention chart
+  const BUCKETS = ['5 注以內','5–10','10–13','13–20','20–40','40–80','80–160','160 注以上'];
+  const MIX = D.mix.mixb;
+  let tierSel = 'all';
+  document.getElementById('tierSeg').innerHTML = `<button aria-pressed="true" data-t="all">全部</button>` + GROUPS.map(g => `<button aria-pressed="false" data-t="${g}">${g}</button>`).join('');
+  function drawRet(){
+    const W = 640, H = 330, x0 = 92, x1 = 600, y0 = 48, yb = 286;
+    const step = (x1 - x0) / (BUCKETS.length - 1);
+    const vals = [].concat(D.mix.ret_all, ...GROUPS.map(g => D.mix.gret[g]));
+    const lo = Math.max(0, Math.floor(Math.min(...vals) / 10) * 10);
+    const X = i => x0 + i * step, Y = v => yb - (v - lo) / (100 - lo) * (yb - y0);
+    const zEnd = X(2) + step / 2;
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="餘額越不夠下注，留存越低">`;
+    s += `<rect x="${x0 - step/2}" y="${y0 - 30}" width="${zEnd - x0 + step/2}" height="${yb - y0 + 30}" fill="var(--tint)"/>`;
+    s += `<text x="${x0 - step/2 + 8}" y="${y0 - 14}" font-size="12" font-weight="700" fill="var(--ink)">流失熱點</text>`;
+    s += `<text x="${x0 - step/2 + 8}" y="${y0 + 2}" font-size="11.5" fill="var(--ink-2)">佔 ${Math.round(D.mix.hotspot[0])}% 決策、${Math.round(D.mix.hotspot[1])}% 流失</text>`;
+    for (let v = lo + 20; v <= 100; v += 20) s += `<line x1="${x0 - step/2}" x2="${x1 + 12}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${x1 + 16}" y="${Y(v) + 4}" font-size="11" fill="var(--ink-3)">${v}%</text>`;
+    BUCKETS.forEach((b,i) => { s += `<text x="${X(i)}" y="${yb + 20}" font-size="11" text-anchor="middle" fill="var(--ink-2)">${b}</text>`; });
+    s += `<text x="${(x0 + x1)/2}" y="${yb + 40}" font-size="11.5" text-anchor="middle" fill="var(--ink-3)">餘額還夠下幾注</text>`;
+    const line = (arr, col, w, op) => `<g opacity="${op}"><path d="${arr.map((v,i) => (i ? 'L' : 'M') + X(i) + ' ' + Y(v)).join('')}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round"/>${arr.map((v,i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="${w > 2 ? 4.5 : 3}" fill="${col}" stroke="var(--surface)" stroke-width="1.5"/>`).join('')}</g>`;
+    GROUPS.forEach(g => { if (g !== tierSel) s += line(D.mix.gret[g], 'var(--ink-3)', 1.5, tierSel === 'all' ? 0.45 : 0.25); });
+    const main = tierSel === 'all' ? D.mix.ret_all : D.mix.gret[tierSel];
+    s += line(main, 'var(--t-hi)', 3, 1);
+    s += `<text x="${X(0) - 10}" y="${Y(main[0]) + 4}" font-size="12" font-weight="700" text-anchor="end" fill="var(--ink)">${main[0]}%</text>`;
+    s += `<text x="${X(7)}" y="${Y(main[7]) - 10}" font-size="12" font-weight="700" text-anchor="middle" fill="var(--ink)">${main[7]}%</text>`;
+    s += `<line id="guide" x1="0" x2="0" y1="${y0 - 30}" y2="${yb}" stroke="var(--ink-3)" opacity="0"/>`;
+    BUCKETS.forEach((b,i) => { s += `<rect class="hit" data-i="${i}" x="${X(i) - step/2}" y="${y0 - 30}" width="${step}" height="${yb - y0 + 30}" fill="transparent"/>`; });
+    s += `</svg><div class="tip" id="retTip" hidden></div>`;
+    const box = document.getElementById('retChart'); box.innerHTML = s;
+    const tip = box.querySelector('#retTip'), guide = box.querySelector('#guide'), svg = box.querySelector('svg');
+    box.querySelectorAll('.hit').forEach(r => {
+      const show = () => {
+        const i = +r.dataset.i;
+        guide.setAttribute('x1', X(i)); guide.setAttribute('x2', X(i)); guide.setAttribute('opacity', '1');
+        tip.innerHTML = `<b>${BUCKETS[i]}${i === 0 || i === 7 ? '' : ' 注'}</b><div class="r"><span>全部</span><span class="num">${D.mix.ret_all[i]}%</span></div>` + GROUPS.map(g => `<div class="r"><span>${g}</span><span class="num">${D.mix.gret[g][i]}%</span></div>`).join('') + `<div class="r" style="color:var(--ink-3)"><span>佔決策／流失</span><span class="num">${MIX[i][0].toFixed(1)}%／${MIX[i][1].toFixed(1)}%</span></div>`;
+        tip.hidden = false;
+        const sc = svg.getBoundingClientRect().width / W;
+        let left = X(i) * sc + 12; if (left + 170 > box.clientWidth) left = X(i) * sc - 182;
+        tip.style.left = Math.max(0, left) + 'px'; tip.style.top = (y0 * sc) + 'px';
+      };
+      r.addEventListener('mouseenter', show); r.addEventListener('click', show);
+      r.addEventListener('mouseleave', () => { tip.hidden = true; guide.setAttribute('opacity','0'); });
+    });
+    document.getElementById('retLegend').innerHTML = `<span><i style="background:var(--t-hi)"></i>${tierSel === 'all' ? '全部玩家' : tierSel}</span><span><i style="background:var(--ink-3)"></i>其他分群</span>`;
+  }
+  segBind('tierSeg', 't', v => { tierSel = v; drawRet(); });
+  drawRet();
+  const impMax = Math.max(...D.imp.map(r => r[1]));
+  document.getElementById('impBars').innerHTML = D.imp.map(r => `<div class="bar${r[2] ? ' hl' : ''}"><span class="lab">${r[0]}</span><span class="trk"><span class="fill" style="width:${(r[1]/impMax*82).toFixed(1)}%"></span><span class="val">${r[1]}%</span></span></div>`).join('');
+
+  // ---------- 決策規則 ----------
+  const countTxt = ls => { const c = {}; ls.forEach(l => c[l.v] = (c[l.v]||0) + 1); return VORDER.filter(v => c[v]).map(v => `${vname(v)} ${c[v]}`).join('、'); };
+  document.getElementById('ruleIntro').textContent = `${TREES.length} 棵樹共 ${nRules} 條規則（${nRec} 條建議＋${fills.length} 條補位；${countTxt(LV)}）${MT.unmodeled_txt ? '；' + MT.unmodeled_txt : ''}。`;
+  let viewSel = 'fig';
+  const confCls = c => c === '高' ? 'c-high' : c === '低' ? 'c-low' : c === '補位' ? 'c-bu' : '';
+  const confLab = l => l.conf === '補位' ? (l.over ? '補位·超過門檻' : '補位') : '信心' + l.conf;
+  const FEATS = [
+    [/累計贏分/, '今日總贏分÷當手下注額', 'NGP_dailyTotalWinToBet'],
+    [/夠下/, '當手下注前餘額÷當手下注額', 'SY_balanceToBet'],
+    [/30 倍大獎/, '今日30倍以上比例', 'GP_dailyRate_BIG_WIN'],
+    [/贏回|回本/, '今日RTP', 'GP_dailyRtp'],
+    [/今天玩/, '今日已玩手數', 'GP_dailySpinCount'],
+    [/單注/, '當手下注額', 'SY_bet'],
+    [/7 倍以上/, '今日7倍以上比例', 'GP_dailyRate_MEDIUM_PLUS'],
+    [/開局餘額/, 'session起始餘額', 'SY_first_balance'],
+    [/^且?餘額/, '當手下注前餘額', 'SY_balance']];
+  function featOf(c){
+    if (/^不符合/.test(c || '')) return [];          // 「其他」的定義：特徵已標在同層的條件上
+    const out = [];
+    (c || '').split('，').forEach(part => { const f = FEATS.find(x => x[0].test(part.trim())); if (f && !out.some(o => o[1] === f[2])) out.push([f[1], f[2]]); });
+    return out;
+  }
+  const featTxt = c => { const f = featOf(c); return f.length ? '（' + f.map(x => x[0]).join('、') + '）' : ''; };
+  const featCode = c => featOf(c).map(x => x[1]).join('、');
+  const featHTML = c => featTxt(c) ? `<span class="feat" title="${featCode(c)}">${featTxt(c)}</span>` : '';
+  function nodeHTML(n){
+    if (n.leaf){
+      const l = L[n.leaf], dim = false, isNew = false;
+      return `<li><div class="leafrow${dim ? ' dim' : ''}" style="cursor:default">
+        <span class="cond">${n.c}${featHTML(n.c)}${isNew ? '<span class="new">新增</span>' : ''}</span>
+        <span class="chip${l.conf === '補位' ? ' bu' : ''}">${sw(l.v)}${vname(l.v)}</span><span></span>
+        <span class="pill ${l.over ? 'c-over' : confCls(l.conf)}">${confLab(l)}</span></div></li>`;
+    }
+    return `<li class="node"><span class="cond">${n.c}${featHTML(n.c)}</span><ul class="t">${n.kids.map(nodeHTML).join('')}</ul></li>`;
+  }
+  const cw = ch => /[\u0000-ÿ]/.test(ch) ? 0.55 : 1;
+  const textW = s => [...s].reduce((w,ch) => w + cw(ch), 0);
+  function greedy(s, max){
+    const out = []; let cur = '', w = 0;
+    for (const tok of s.match(/[\u0000-ÿ]+|./gu) || []){
+      const tw = textW(tok);
+      if (w + tw > max && cur.trim() && !/^[）)，、。」』？]$/.test(tok)){ out.push(cur.trim()); cur = ''; w = 0; }
+      cur += tok; w += tw;
+    }
+    if (cur.trim()) out.push(cur.trim()); return out;
+  }
+  function wrap(s, max){
+    if (textW(s) <= max) return [s];
+    for (const sep of ['，', '÷', '、']){ const i = s.indexOf(sep); if (i > 0) return [...greedy(s.slice(0, i + 1), max), ...wrap(s.slice(i + 1), max)]; }
+    const paren = s.indexOf('（'); if (paren > 0) return [...greedy(s.slice(0, paren), max), ...wrap(s.slice(paren), max)];
+    return greedy(s, max);
+  }
+  const depthOf = (n, d) => n.leaf ? d : Math.max(...n.kids.map(k => depthOf(k, d + 1)));
+  const MAXD = Math.max(...TREES.map(t => depthOf({kids: t.kids}, 0)));
+  const QT = D.qt;
+  // ---------- 決策樹（是／否問句；葉子用口語寫出條件與建議）----------
+  const LEAFTXT = {};
+  (function collect(kids){ kids.forEach(k => { if (k.leaf) LEAFTXT[k.leaf] = k.c; else if (k.kids) collect(k.kids); }); })(TREES.flatMap(t => t.kids));
+  const leafLabQ = l => (typeof confLab === 'function') ? confLab(l) : (l.conf === '補位' ? '補位' : '信心' + l.conf);
+  function qtreeHTML(q){
+    if (q.leaf){
+      const l = L[q.leaf], dim = false, isNew = false;
+      return `<div class="leafrow${dim ? ' dim' : ''}" style="cursor:default">
+        <span class="cond">${LEAFTXT[q.leaf]}${isNew ? '<span class="new">新增</span>' : ''}</span>
+        <span class="chip${l.conf === '補位' ? ' bu' : ''}">${sw(l.v)}${vname(l.v)}</span><span class="pct">${(+l.ret).toFixed(1)}%</span>
+        <span class="pill ${l.over ? 'c-over' : confCls(l.conf)}">${leafLabQ(l)}</span></div>`;
+    }
+    return `<div class="qnode"><span class="cond q">${q.q.join(' ')}</span><ul class="t">
+      <li><span class="yn yes">是</span>${qtreeHTML(q.yes)}</li><li><span class="yn no">否</span>${qtreeHTML(q.no)}</li></ul></div>`;
+  }
+  function treeSVG(t){
+    const slot = 138, boxW = 128, padX = 10, padY = 12, vGap = 40, LH = 16;
+    const wrapV = (s, max) => { const ls = wrap(s, max);
+      if (ls.length > 1 && textW(ls[ls.length - 1]) <= 1.6){ const prev = [...ls[ls.length - 2]];
+        const num = ls[ls.length - 2].match(/[\d,.]+$/), k = num && num[0].length < prev.length ? num[0].length : 1;   // 數字整段一起移
+        const mv = prev.splice(-k); ls[ls.length - 2] = prev.join(''); ls[ls.length - 1] = mv.join('') + ls[ls.length - 1]; }
+      return ls; };
+    const cnt = q => q.leaf ? 1 : cnt(q.yes) + cnt(q.no);
+    const maxLeaves = Math.max(...TREES.map(x => cnt(QT[x.g])));
+    const nodes = []; let li = 0;
+    function lay(q, depth, parent, side){
+      const r = {q, depth, parent, side}; nodes.push(r);
+      if (q.leaf){
+        r.slot = li++; r.lines = wrapV(LEAFTXT[q.leaf], 9.4);
+        r.h = r.lines.length * LH + LH * 3 + 22;
+      } else {
+        const a = lay(q.yes, depth + 1, r, '是'), b = lay(q.no, depth + 1, r, '否');
+        r.slot = (a.slot + b.slot) / 2;
+        r.lines = q.q.flatMap((s, i) => wrapV(s, i === q.q.length - 1 && q.q.length === 2 && !/且/.test(s) ? 9.6 : 9.4).map(x => [x, i]));
+        r.h = r.lines.length * LH + 16;
+      }
+      return r;
+    }
+    lay(QT[t.g], 0, null, '');
+    const D_ = Math.max(...nodes.map(r => r.depth));
+    const rowH = []; for (let d = 0; d <= D_; d++) rowH[d] = Math.max(...nodes.filter(r => r.depth === d).map(r => r.h));
+    const rowY = [padY]; for (let d = 1; d <= D_; d++) rowY[d] = rowY[d - 1] + rowH[d - 1] + vGap;
+    const off = (maxLeaves - li) * slot / 2;
+    const W = padX * 2 + maxLeaves * slot, H = rowY[D_] + rowH[D_] + padY;
+    const cx = r => padX + off + r.slot * slot + slot / 2, y = r => rowY[r.depth];
+    let edges = '', labels = '', boxes = '';
+    nodes.forEach(r => {
+      if (r.parent){
+        const x1 = cx(r.parent), y1 = y(r.parent) + r.parent.h, x2 = cx(r), y2 = y(r);
+        edges += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--ink-3)" stroke-width="1.2"/>`;
+        const mx = x1 + (x2 - x1) * 0.42, my = y1 + (y2 - y1) * 0.42;
+        labels += `<text x="${mx}" y="${my + 4}" font-size="12" font-weight="700" text-anchor="middle" fill="${r.side === '是' ? 'var(--good)' : 'var(--ink-2)'}" stroke="var(--surface)" stroke-width="4" paint-order="stroke">${r.side}</text>`;
+      }
+      const x = cx(r) - boxW / 2, y0 = y(r), tx = x + 8;
+      if (r.q.leaf){
+        const l = L[r.q.leaf], on = true, col = `var(--${VERS[l.v].cls})`;
+        boxes += `<g opacity="${on ? 1 : 0.3}"><rect x="${x}" y="${y0}" width="${boxW}" height="${r.h}" rx="8" fill="${col}" fill-opacity="0.14" stroke="${col}" stroke-width="1.5"${l.conf === '補位' ? ' stroke-dasharray="5 3"' : ''}/>`;
+        r.lines.forEach((s, i) => { boxes += `<text x="${tx}" y="${y0 + 18 + i * LH}" font-size="12" fill="var(--ink)">${s}</text>`; });
+        const vy = y0 + r.h - 10 - LH * 2;
+        boxes += `<line x1="${tx}" x2="${x + boxW - 8}" y1="${vy - 14}" y2="${vy - 14}" stroke="${col}" stroke-opacity="0.5"/>`;
+        boxes += `<text x="${tx}" y="${vy}" font-size="13" font-weight="700" fill="var(--ink)">→ ${vname(l.v)}</text>`;
+        boxes += `<text x="${tx}" y="${vy + LH}" font-size="11.5" fill="var(--ink-2)">${leafLabQ(l)}</text>`;
+        boxes += `<text x="${tx}" y="${vy + LH * 2}" font-size="11.5" fill="var(--ink-2)">${l.ret == null ? '' : '留存 ' + (+l.ret).toFixed(1) + '%'}</text></g>`;
+      } else {
+        boxes += `<rect x="${x}" y="${y0}" width="${boxW}" height="${r.h}" rx="8" fill="var(--surface)" stroke="var(--line)" stroke-width="1.2"/>`;
+        r.lines.forEach(([s, i], k) => { const last = i === r.q.q.length - 1 && !/且/.test(r.q.q[i]) && r.q.q.length === 2;
+          boxes += `<text x="${cx(r)}" y="${y0 + 18 + k * LH}" font-size="12" text-anchor="middle"${last ? ' font-weight="700"' : ''} fill="var(--ink)">${s}</text>`; });
+      }
+    });
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escA(t.title)}決策樹">${edges}${boxes}${labels}</svg>`;
+  }
+
+
+  // 決策樹圖：轉成 <img>（顏色換成實際色碼、加底色），可按右鍵「複製圖片」；瀏覽器允許時再轉成 2 倍解析度 PNG
+  function treeImg(t){
+    const cs = getComputedStyle(document.documentElement);
+    let svg = treeSVG(t).replace(/var\((--[\w-]+)\)/g, (m, v) => cs.getPropertyValue(v).trim() || '#000');
+    const vb = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/), W = +vb[1], H = +vb[2];
+    const font = getComputedStyle(document.body).fontFamily.replace(/"/g, "'");
+    svg = svg.replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="${font}" `)
+             .replace(/(<svg[^>]*>)/, `$1<rect width="${W}" height="${H}" fill="${cs.getPropertyValue('--surface').trim() || '#fff'}"/>`)
+             .replace(/<title>[^<]*<\/title>/g, '');
+    const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    return `<img class="treeimg" src="${src}" width="${W}" height="${H}" alt="${escA(t.title)}決策樹" data-w="${W}" data-h="${H}">`;
+  }
+  function treeToPNG(){
+    document.querySelectorAll('#tree img.treeimg').forEach(img => {
+      if (img.dataset.png) return;
+      const go = () => { try {
+        const s = 2, c = document.createElement('canvas'); c.width = img.dataset.w * s; c.height = img.dataset.h * s;
+        const ctx = c.getContext('2d'); ctx.scale(s, s); ctx.drawImage(img, 0, 0, +img.dataset.w, +img.dataset.h);
+        img.dataset.png = '1'; img.src = c.toDataURL('image/png');
+      } catch (e) { img.dataset.png = 'svg'; } };
+      if (img.complete && img.naturalWidth) go(); else img.addEventListener('load', go, {once: true});
+    });
+  }
+  function drawTree(){
+    document.getElementById('treeSub').textContent = `由上往下讀：每個方塊是一個問題（原始特徵與門檻），答「是」走左、「否」走右；有顏色的方塊是葉子，用口語寫出條件、建議體感、信心與預估留存；圖可按右鍵「複製圖片」。`;
+    document.getElementById('tree').innerHTML = TREES.map(t => viewSel === 'fig'
+      ? `<div><h3>${t.title}</h3><div class="figwrap">${treeImg(t)}</div></div>`
+      : `<div><h3>${t.title}</h3><div class="figwrap txt qtree">${qtreeHTML(QT[t.g])}</div></div>`).join('');
+    if (viewSel === 'fig') treeToPNG();
+  }
+
+  drawTree();
+
+  // ---------- 五個體感補位 ----------
+  const fillN = fills.reduce((s, l) => s + l.n, 0), fillShare = fills.reduce((s, l) => s + l.share, 0);
+  const missing = D.unplaced.map(u => `${u.tree}樹缺${vname(u.v)}`).join('、');
+  document.getElementById('fillTiles').innerHTML =
+    `<div class="tile"><div class="big num">${fills.length}<small> 條</small></div><p>補位規則${unplacedTxt ? '；' + unplacedTxt : ''}</p></div>
+     <div class="tile"><div class="big num">${pc(fillShare, 1)}</div><p>補位涵蓋的決策點（${fmtN(fillN)} 個）</p></div>
+     <div class="tile"><div class="big num">${sg(fillCost, 3)}<small> 個百分點</small></div><p>補位合計的整體留存變化（全部玩家；正＝上升、負＝下降）</p></div>
+     <div class="tile"><div class="big num">${fills.length ? sg(-Math.max(...fills.map(l => l.gap)) / 100, 2) + '～' + sg(-Math.min(...fills.map(l => l.gap)) / 100, 2) : '—'}<small> 個百分點</small></div><p>補位族群的留存差（補位 − 原建議）範圍；門檻：補位最多比原建議低 ${D.max_loss} 個百分點${over.length ? `；${over.length} 條超過門檻 ⚠` : '，全部在門檻內'}</p></div>`;
+  const wst = [...fills].sort((a, b) => a.impact - b.impact)[0];
+  if (wst) document.getElementById('fillHint').textContent = (over.length ? `⚠＝補位比原建議低超過 ${D.max_loss} 個百分點（超過門檻）。` : `所有補位族群的留存最多比原建議低 ${D.max_loss} 個百分點（門檻內）。`)
+    + `兩欄的差別：「補位族群的留存差」只看這條補位涵蓋的決策點，＝發補位體感的留存 − 發原建議的留存；「整體留存變化」＝補位族群的留存差 × 補位族群占全部決策點的比例，是全部玩家的整體留存因此改變多少。兩欄正負方向相同：正＝補位較高、負＝補位較低。`
+    + `以${wst.g}·${vname(wst.v)}為例：補位族群的留存 ${vname(wst.alt[0])} ${wst.alt[1].toFixed(2)}% → ${wst.ret.toFixed(2)}%（留存差 ${sg(-wst.gap / 100, 2)} 個百分點），補位族群占全部 ${pc(wst.share, 1)}，所以整體留存變化 ${sg(wst.impact / 100, 3)} 個百分點。單位都是百分點（兩個百分比直接相減）。`;
+  const lite = fills.filter(l => l.gap <= 1), liteCost = lite.reduce((s, l) => s + l.impact, 0) / 100;
+  const missOf = keep => {
+    const out = [];
+    TREES.forEach(t => { const have = new Set(LV.filter(l => l.g === t.g && (l.conf !== '補位' || keep.includes(l))).map(l => l.v));
+      const m = VORDER.filter(v => !have.has(v)); if (m.length) out.push(`${t.g}缺${m.map(vname).join('、')}`); });
+    return out.length ? out.join('；') : '每棵樹都有';
+  };
+  /* full:start */
+  const SC = [['只上建議規則（不補位）', [], A.nofill_d, A.nofill_spin], ['全部補位（本報告）', fills, A.d, A.spin_up]];
+  document.getElementById('scenTbl').innerHTML =
+    `<thead><tr><th>做法</th><th>補位條數</th><th style="text-align:left">五個體感是否都有</th><th class="gsep">整體留存提升<small>百分點</small></th><th>局數提升率</th></tr></thead>
+     <tbody>${SC.map(([nm, keep, d, up], i) => `<tr${i === SC.length - 1 ? ' class="total"' : ''}><td>${nm}</td><td>${keep.length}</td><td style="text-align:left;white-space:normal;min-width:16em">${missOf(keep)}</td><td class="gsep">${sg(d)}</td><td>${sg(up, 1)}%</td></tr>`).join('')}</tbody>`;
+  /* full:end */
+  const FR = [...fills].sort((a, b) => a.impact - b.impact);
+  (function(){
+    const W = 760, rowH = 30, x0 = 150, x1 = 640, top = 28, H = top + FR.length * rowH + 32;
+    const dv = l => -l.gap, dci = l => [-l.gap_ci[1], -l.gap_ci[0]];          // 補位 − 原建議
+    const lo = Math.min(-D.max_loss, ...FR.map(l => dci(l)[0])), hi = Math.max(0, ...FR.map(l => dci(l)[1]));
+    const sLo = Math.floor(lo), sHi = Math.min(Math.ceil(hi), 5);
+    const X = v => x0 + (Math.min(v, sHi) - sLo) / (sHi - sLo) * (x1 - x0);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="各補位族群的留存差（補位 − 原建議）與 95% 區間">`;
+    for (let t = sLo; t <= sHi; t++){
+      s += `<line x1="${X(t)}" x2="${X(t)}" y1="${top - 6}" y2="${top + FR.length * rowH}" stroke="${t === 0 ? 'var(--ink-3)' : 'var(--line)'}"/>`;
+      s += `<text x="${X(t)}" y="${top + FR.length * rowH + 18}" font-size="11" text-anchor="middle" fill="var(--ink-3)">${t}</text>`;
+    }
+    [[-D.max_loss, '門檻 −' + D.max_loss], ...(D.hard_max ? [[-D.hard_max, '上限 −' + D.hard_max]] : [])].forEach(([v, t]) => {
+      s += `<line x1="${X(v)}" x2="${X(v)}" y1="${top - 14}" y2="${top + FR.length * rowH}" stroke="var(--warn)" stroke-dasharray="4 3"/><text x="${X(v)}" y="${top - 18}" font-size="11" text-anchor="middle" fill="var(--warn)">${t}</text>`;
+    });
+    s += `<text x="${(x0 + x1) / 2}" y="${H - 2}" font-size="11.5" text-anchor="middle" fill="var(--ink-3)">補位族群的留存差：補位 − 原建議（百分點）</text>`;
+    s += `<text x="${W - 6}" y="${top - 12}" font-size="11" text-anchor="end" fill="var(--ink-3)">整體留存變化</text>`;
+    FR.forEach((l, i) => {
+      const cy = top + i * rowH + rowH / 2, col = `var(--${VERS[l.v].cls})`;
+      s += `<text x="${x0 - 10}" y="${cy + 4}" font-size="12.5" text-anchor="end" fill="var(--ink-2)">${l.g} · ${vname(l.v)}${l.over ? ' ⚠' : ''}</text>`;
+      const d = dv(l), ci = dci(l), b0 = X(Math.min(0, d)), b1 = X(Math.max(0, d));
+      s += `<rect x="${b0}" y="${cy - 6}" width="${Math.max(2, b1 - b0)}" height="12" rx="3" fill="${col}"${l.over ? ' opacity="0.55"' : ''}/>`;
+      s += `<line x1="${X(ci[0])}" x2="${X(ci[1])}" y1="${cy}" y2="${cy}" stroke="var(--ink)" stroke-width="1.5"/>`;
+      [0, 1].forEach(j => { if (ci[j] <= sHi) s += `<line x1="${X(ci[j])}" x2="${X(ci[j])}" y1="${cy - 5}" y2="${cy + 5}" stroke="var(--ink)" stroke-width="1.5"/>`; });
+      if (ci[1] > sHi) s += `<path d="M${X(sHi) + 1} ${cy} l-7 -5 v10 z" fill="var(--ink)"/>`;
+      if (d > sHi) s += `<text x="${X(sHi) - 10}" y="${cy - 8}" font-size="10.5" text-anchor="end" fill="var(--ink-2)">+${d.toFixed(1)}</text>`;
+      s += `<text x="${W - 6}" y="${cy + 4}" font-size="12" text-anchor="end" font-weight="700" fill="var(--ink)">${sg(l.impact / 100, 3)}</text>`;
+      s += `<rect class="hit" data-i="${i}" x="0" y="${cy - rowH / 2}" width="${W}" height="${rowH}" fill="transparent"/>`;
+    });
+    s += `</svg><div class="tip" id="fillTip" hidden></div>`;
+    const box = document.getElementById('fillChart'); box.innerHTML = s;
+    const tip = box.querySelector('#fillTip'), svg = box.querySelector('svg');
+    box.querySelectorAll('.hit').forEach(h => {
+      const show = () => { const l = FR[+h.dataset.i], sc = svg.getBoundingClientRect().width / W;
+        tip.innerHTML = `<b>${l.g} · ${vname(l.v)}</b><div class="r"><span>補位族群留存</span><span class="num">${vname(l.alt[0])} ${l.alt[1].toFixed(2)}% → ${l.ret.toFixed(2)}%</span></div><div class="r"><span>補位族群留存差</span><span class="num">${sg(-l.gap / 100, 2)}（${sg(-l.gap_ci[1] / 100, 2)}～${sg(-l.gap_ci[0] / 100, 2)}）</span></div><div class="r"><span>整體留存變化</span><span class="num">${sg(l.impact / 100, 3)}</span></div>`;
+        tip.hidden = false; tip.style.left = Math.min(box.clientWidth - 230, x0 * sc) + 'px'; tip.style.top = ((top + (+h.dataset.i + 1) * rowH) * sc + 4) + 'px'; };
+      h.addEventListener('mouseenter', show); h.addEventListener('click', show);
+      h.addEventListener('mouseleave', () => { tip.hidden = true; });
+    });
+  })();
+  const why = r => [/差距/.test(r) ? `比原建議低超過 ${D.max_loss} 個百分點` : '', /可比較比例\s*([\d.]+)%/.test(r) ? `可比較的時間點只有 ${Math.round(+r.match(/可比較比例\s*([\d.]+)%/)[1])}%` : ''].filter(Boolean).join('、');
+  document.getElementById('fillTbl').innerHTML =
+    `<thead><tr><th>樹</th><th>補位體感</th><th style="text-align:left">補在哪裡</th><th>補位族群<small>決策點數／占全部</small></th><th class="gsep">補位族群的留存<small>發原建議 → 發補位體感</small></th><th>補位族群的留存差<small>補位 − 原建議，百分點</small></th><th>整體留存變化<small>百分點（全部玩家）</small></th></tr></thead>
+     <tbody>${FR.map(l => `<tr${l.gap > D.max_loss ? ' class="neg"' : ''}><td>${l.g}</td><td style="text-align:left">${sw(l.v)} ${vname(l.v)}</td>
+       <td style="text-align:left;white-space:normal;min-width:18em">${l.path.filter(x => x !== '其他').join(' → ')}${l.after.length ? `<span class="ci">（先扣掉${l.after.map(vname).join('、')}的補位）</span>` : ''}</td>
+       <td>${fmtN(l.n)}<span class="ci">${pc(l.share, 1)}</span></td>
+       <td class="gsep">${vname(l.alt[0])} ${l.alt[1].toFixed(2)}% → ${l.ret.toFixed(2)}%</td>
+       <td>${sg(-l.gap / 100, 2)}<span class="ci">[${sg(-l.gap_ci[1] / 100, 2)}, ${sg(-l.gap_ci[0] / 100, 2)}]</span></td>
+       <td>${sg(l.impact / 100, 3)}<span class="ci">[${sg(l.impact_ci[0] / 100, 3)}, ${sg(l.impact_ci[1] / 100, 3)}]</span></td>
+</tr>`).join('')}
+     <tr class="total"><td colspan="3">合計</td><td>${fmtN(fillN)}<span class="ci">${pc(fillShare, 1)}</span></td><td class="gsep"></td><td></td><td>${sg(fillCost, 3)}</td></tr></tbody>`;
+  /* full:start */
+  document.getElementById('fillTree').innerHTML =
+    `<thead><tr><th>樹</th><th>補位條數</th><th class="gsep">該群留存提升<small>建議規則</small></th><th>該群留存變化<small>補位</small></th><th>該群留存提升<small>合計</small></th><th class="gsep">該群局數提升率<small>不補位 → 補位</small></th><th style="text-align:left">缺的體感</th></tr></thead>
+     <tbody>${GROUPS.map(g => { const x = D.est[g], nf = fills.filter(l => l.g === g).length, un = D.unplaced.filter(u => u.tree === g);
+       return `<tr${x.d < 0 ? ' class="neg"' : ''}><td>${g}</td><td>${nf}</td><td class="gsep">${sg(x.d_leaf)}</td><td>${sg(x.fill)}</td><td><b>${sg(x.d)}</b></td><td class="gsep">${sg(x.nofill_spin, 1)}% → ${sg(x.spin_up, 1)}%</td><td style="text-align:left">${un.length ? un.map(u => vname(u.v)).join('、') : '—'}</td></tr>`; }).join('')}
+     <tr class="total"><td>全部玩家</td><td>${fills.length}</td><td class="gsep">${sg(A.d_leaf)}</td><td>${sg(A.fill)}</td><td>${sg(A.d)}</td><td class="gsep">${sg(A.nofill_spin, 1)}% → ${sg(A.spin_up, 1)}%</td><td></td></tr></tbody>`;
+  /* full:end */
+
+  /* full:start */
+  // ---------- 預期效果 ----------
+  document.getElementById('phaseTbl').innerHTML =
+    `<thead><tr><th>範圍</th><th>規則數</th><th>涵蓋決策點</th><th class="gsep">整體留存<small>現況 → 照規則</small></th><th>整體留存提升<small>百分點</small></th><th class="gsep">局數提升率</th><th>每週約多出</th><th>保守估計</th></tr></thead>
+     <tbody><tr class="total"><td>全部規則</td><td>${A.rules}</td><td>${pc(A.dp_share, 0)}</td>
+       <td class="gsep">${pc(A.cur)} → ${pc(A.pi)}</td><td>${sg(A.d, 2)}${ciTxt(A.d_ci, 2)}</td>
+       <td class="gsep">${sg(A.spin_up, 1)}%${ciTxt(A.spin_up_ci, 1, '%')}</td><td>${wan(D.spins.all * A.spin_up)}</td><td>${sg(A.cf_spin_up, 1)}%</td></tr></tbody>`;
+  document.getElementById('impCallout').innerHTML = `<b>補位的影響：</b>${fills.length} 條補位${costTxt(fillCost)}；只上建議規則時，約留存 ${sg(A.nofill_d)} 個百分點、局數 ${sg(A.nofill_spin, 1)}%。各條補位的留存差異見「五個體感補位」頁。${MT.unmodeled_txt ? '<br>' + MT.unmodeled_txt + '；已計入全部玩家。' : ''}`;
+    function drawImpact(){
+    const rows = GROUPS.map(g => Object.assign({g, lab: g, sp: D.spins[g]}, D.est[g]))
+      .concat([Object.assign({lab: '全部玩家', sp: D.spins.all, tot: true}, D.est['all'])]);
+    const W = 640, rowH = 34, x0 = 96, x1 = 560, top = 26, H = top + rows.length * rowH + 30;
+    const lo = Math.min(0, ...rows.map(r => r.spin_up_ci[0])), hi = Math.max(...rows.map(r => r.spin_up_ci[1]));
+    const sLo = Math.floor(lo * 100) / 100, sHi = Math.ceil(hi * 100) / 100;
+    const X = v => x0 + (v - sLo) / (sHi - sLo) * (x1 - x0);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="各群的局數提升率與 95% 區間">`;
+    for (let t = sLo; t <= sHi + 1e-9; t += 0.01){
+      s += `<line x1="${X(t)}" x2="${X(t)}" y1="${top - 8}" y2="${top + rows.length * rowH}" stroke="${Math.abs(t) < 1e-9 ? 'var(--ink-3)' : 'var(--line)'}"/>`;
+      s += `<text x="${X(t)}" y="${top + rows.length * rowH + 18}" font-size="11" text-anchor="middle" fill="var(--ink-3)">${Math.round(t * 100)}%</text>`;
+    }
+    rows.forEach((r, i) => {
+      const cy = top + i * rowH + rowH / 2, col = r.tot ? 'var(--ink)' : (r.spin_up < 0 ? 'var(--warn)' : 'var(--t-hi)');
+      if (r.tot) s += `<line x1="8" x2="${x1}" y1="${cy - rowH / 2}" y2="${cy - rowH / 2}" stroke="var(--line)"/>`;
+      s += `<text x="${x0 - 12}" y="${cy + 4}" font-size="12.5" text-anchor="end" fill="var(--ink${r.tot ? '' : '-2'})"${r.tot ? ' font-weight="700"' : ''}>${r.lab}</text>`;
+      const b0 = X(Math.min(0, r.spin_up)), b1 = X(Math.max(0, r.spin_up));
+      s += `<rect x="${b0}" y="${cy - 6}" width="${Math.max(2, b1 - b0)}" height="12" rx="3" fill="${col}" opacity="0.9"/>`;
+      s += `<line x1="${X(r.spin_up_ci[0])}" x2="${X(r.spin_up_ci[1])}" y1="${cy}" y2="${cy}" stroke="var(--ink)" stroke-width="1.5"/>`;
+      [0, 1].forEach(j => { s += `<line x1="${X(r.spin_up_ci[j])}" x2="${X(r.spin_up_ci[j])}" y1="${cy - 5}" y2="${cy + 5}" stroke="var(--ink)" stroke-width="1.5"/>`; });
+      s += `<text x="${W - 6}" y="${cy + 4}" font-size="12" text-anchor="end" fill="var(--ink)" font-weight="700">${sg(r.spin_up, 1)}%</text>`;
+      s += `<rect class="hit" data-i="${i}" x="0" y="${cy - rowH / 2}" width="${W}" height="${rowH}" fill="transparent"/>`;
+    });
+    s += `</svg><div class="tip" id="impTip" hidden></div>`;
+    const box = document.getElementById('impChart'); box.innerHTML = s;
+    const tip = box.querySelector('#impTip'), svg = box.querySelector('svg');
+    box.querySelectorAll('.hit').forEach(h => {
+      const show = () => { const r = rows[+h.dataset.i], sc = svg.getBoundingClientRect().width / W;
+        tip.innerHTML = `<b>${r.lab}</b><div class="r"><span>${r.tot ? '整體留存' : '該群留存'}</span><span class="num">${pc(r.cur)} → ${pc(r.pi)}</span></div><div class="r"><span>局數提升率</span><span class="num">${sg(r.spin_up, 1)}%</span></div><div class="r"><span>95% 區間</span><span class="num">${sg(r.spin_up_ci[0], 1)}～${sg(r.spin_up_ci[1], 1)}%</span></div><div class="r"><span>保守估計</span><span class="num">${sg(r.cf_spin_up, 1)}%</span></div>`;
+        tip.hidden = false; tip.style.left = Math.min(box.clientWidth - 200, x0 * sc) + 'px'; tip.style.top = ((top + (+h.dataset.i + 1) * rowH) * sc + 4) + 'px'; };
+      h.addEventListener('mouseenter', show); h.addEventListener('click', show);
+      h.addEventListener('mouseleave', () => { tip.hidden = true; });
+    });
+    document.getElementById('lifeTbl').innerHTML =
+      `<thead><tr><th>群</th><th>驗證週局數</th><th>規則涵蓋</th><th class="gsep">該群留存<small>現況 → 照規則</small></th><th>該群留存提升<small>百分點</small></th><th class="gsep">局數提升率</th><th>每週約多出</th><th>保守估計</th></tr></thead>
+       <tbody>${rows.map(r => `<tr class="${r.tot ? 'total' : ''}${!r.tot && r.spin_up < 0 ? ' neg' : ''}"><td>${r.lab}</td><td>${fmtN(r.sp)}</td><td>${pc(r.dp_share, 0)}</td>
+         <td class="gsep">${pc(r.cur)} → ${pc(r.pi)}</td><td>${sg(r.d, 2)}${ciTxt(r.d_ci, 2)}</td>
+         <td class="gsep">${sg(r.spin_up, 1)}%${ciTxt(r.spin_up_ci, 1, '%')}</td><td>${wan(r.sp * r.spin_up)}</td><td>${sg(r.cf_spin_up, 1)}%</td></tr>`).join('')}</tbody>`;
+  }
+  drawImpact();
+  /* full:end */
+
+  // ---------- 版本變化 ----------
+  const f1 = x => x.toFixed(1) + '%';
+  const MX = D.mix;
+  document.getElementById('mixTbl').innerHTML =
+    `<thead><tr><th>版本</th><th>改動前</th><th class="gsep">照規則</th></tr></thead>
+     <tbody>${VORDER.map((v,i) => `<tr><td>${sw(v)} ${vname(v)}</td><td>${f1(MX.all.s0[i])}</td><td class="gsep">${f1(MX.all.s1[i])}</td></tr>`).join('')}
+     <tr class="size"><td>規則涵蓋的決策點</td><td>—</td><td class="gsep">${pc(A.dp_share, 1)}</td></tr>
+     <tr class="size"><td>真的換了版本的決策點</td><td>—</td><td class="gsep">${pc(MX.changed.s1, 1)}</td></tr></tbody>`;
+  let mixStage = 's1';
+  function baCell(a, b){
+    const cls = Math.abs(b - a) < 0.05 ? '' : (b > a ? ' up' : ' down');
+    return `<td class="ba${cls}">${a.toFixed(1)}<span class="arr">→</span><b>${b.toFixed(1)}%</b></td>`;
+  }
+  function drawMix(){
+    const cols = GROUPS.map(g => Object.assign({k: g}, MX.life[g])).concat([Object.assign({k: '全部玩家', tot: true}, MX.all)]);
+    document.getElementById('mixLife').innerHTML =
+      `<thead><tr><th>版本</th>${cols.map(c => `<th class="${c.tot ? 'gsep' : ''}">${c.k}</th>`).join('')}</tr></thead>
+       <tbody>${VORDER.map((v,i) => `<tr><td>${sw(v)} ${vname(v)}</td>${cols.map(c => baCell(c.s0[i], c[mixStage][i])).join('')}</tr>`).join('')}</tbody>`;
+  }
+  drawMix();
+
+  // ---------- 說明 ----------
+  const FULL = {}; D.versions.forEach(v => { FULL[v.code] = v.full; });
+  document.getElementById('vgrid').innerHTML = VORDER.map(c => `<div class="vcard"><div class="nm">${sw(c)}${VERS[c].name}<span class="code-tag">${FULL[c] || c}</span></div><div class="hint">推測對應</div></div>`).join('');
+  document.getElementById('lim').innerHTML = MT.limits.filter(Boolean).map(x => `<li>${x}</li>`).join('');
+})();
+</script>
+</body>
+</html>

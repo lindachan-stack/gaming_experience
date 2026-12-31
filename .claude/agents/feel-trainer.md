@@ -24,7 +24,7 @@ data_loader/（唯一連 DB）→ data/ 快取（注單逐日檔、週標籤；�
 → 實驗比較（AUC ＋ 中高葉子佔比）→ output/{run}/summary.json（run、evaluate 結束自動更新）
 ```
 
-feel_trainer 只寫資料檔；頁面與交付檔由本機的 `reporter/` 產生（不在 repo，見 `reporter/README.md`），feel_trainer 不得 import reporter。指令與參數見 `README.md`（在專案根目錄執行）。
+feel_trainer 只寫資料檔；頁面與交付檔由 `reporter/` 產生（見 `reporter/README.md`），feel_trainer 不得 import reporter。指令與參數見 `README.md`（在專案根目錄執行）。
 
 - 環境：conda `game_experience`（polars、scikit-learn、pandas 2.3、nbclient）可跑全部，路徑見 `README.md`。`player_label`（使用者開 notebook 用）是 pandas 3.0、沒有 scikit-learn：字串欄是 Arrow 型別，pandas 物件不能直接丟給 `pl.Series()`，要從 polars 端取值。
 - `feel_trainer` 只讀快取，不新增連 DB 的程式。`output/`、`result/` 可重跑產生，但不在 git 裡，覆寫前先確認。

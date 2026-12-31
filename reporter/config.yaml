@@ -1,0 +1,17 @@
+# 報告與交付設定；演算法的設定在 feel_trainer/config/config.yaml。
+
+deliver:                             # python -m reporter.cli deliver：每個實驗一個資料夾 → result/train_…/deliver/V2實驗N_{split}_tag_{tags}/
+  experiments: [lifecycle/none, value/lifecycle]   # split/tags（須在 model.yaml 的 experiments_fast_slow）；reporter.cli deliver --exp 可另指定
+  five_feelings: 2                   # 規則用哪一種補位：1 = 五個體感1、2 = 五個體感2、0 = 不補位
+  version_names:                     # 報告上的體感名稱（推測，版本對應表填好前）；順序 = 報告的版本順序
+    "22071_1.0.0_0": 保護傘一
+    "22071_1.0.0_5": 保護傘二
+    "22071_1.0.0_1": 高倍數
+    "22071_1.0.0_2": 原版本
+    "22071_1.0.0_3": 深模組
+  bootstrap_reps: 2000               # 預期效果的 95% 區間：玩家層級重抽次數
+  crossfit_reps: 100                 # 保守估計：玩家隨機對半（一半挑版本、一半評估）的次數
+  chrome: null                       # 轉決策樹 PNG 用的 Chrome 路徑；null = 自動找（macOS 的 Google Chrome、PATH 上的 chrome／chromium）
+  value_backfill_weeks: 4            # 訓練資料：價值標籤是本週無下注／手數過低 → 往前最多幾週補最近的低／中／高（只改交付的 CSV，建模不變）
+  level_file: SlotLevelPool_level_FCTCG3001_PHP_20260501_20261201.parquet   # tag_data 的 SY_slotLevel 用：起點越早，來源週較早的玩家越補得到（建模用的在 config.yaml data.level_file）；沒寫 = 用建模的
+  previous_dir: release/TCG_PHP_22071/20261216_train_20260928-20261011_valid_20261012-20261018/project/result/train_20260928-20261011_valid_20261012-20261018/deliver   # 上一版的交付資料夾：兩份說明 md 的「與上一版相比」欄和它比；null = 不加這一欄

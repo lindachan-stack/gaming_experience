@@ -1,10 +1,10 @@
 # fast_tagger：快層分層的決策樹比較
 
-用快層欄位（例如當手下注額、錢包餘額）依分位數分層，各層各建一棵決策樹，和「不分層、一棵樹」比較。用途是取代上線有困難的慢層標籤（週標籤）分群。run、evaluate 只用 feel_trainer；pages、deliver 要用本機的 `reporter/`（不在 repo）。
+用快層欄位（例如當手下注額、錢包餘額）依分位數分層，各層各建一棵決策樹，和「不分層、一棵樹」比較。用途是取代上線有困難的慢層標籤（週標籤）分群。run、evaluate 只用 feel_trainer；pages、deliver 要用 `reporter/`。
 
 - 設定：`feel_trainer/config/model.yaml` 的 `fast_splits`（分層定義）與 `experiments_fast`（實驗清單）；feel_trainer 不讀這兩段。
 - 演算法：照 feel_trainer 原本的做法（`SPEC.md` 第 8、9 節），樹的設定、傾向分數、信心、五個體感補位都相同；本資料夾不改 feel_trainer 的任何檔案，只在執行時把分層登記成 split。
-- 頁面：用本機 `reporter/` 的元件產生，格式同原本的 `summary.html` 與實驗頁；summary 另列各分層的切點與每層的佔比、流失率。
+- 頁面：用 `reporter/` 的元件產生，格式同原本的 `summary.html` 與實驗頁；summary 另列各分層的切點與每層的佔比、流失率。
 - 實驗代號寫成 V2_F ＋ `experiments_fast` 的順序（V2_F1、V2_F2…），頁面、交付資料夾與檔名、報告標題、規則檔的 `rule_set_id` 與 `experiment.no` 都用這個寫法；快層＋慢層的實驗是 V2_1、V2_2…；`V2` 可由 `config.yaml` 的 `experiment_code` 換掉（`reporter/paths.py` 的 `exp_prefix`）。
 
 ## 分層的做法（`tiers.py`）
